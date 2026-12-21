@@ -1,4 +1,5 @@
 use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
 
 use crate::models::{UsageSample, UsageSnapshot};
 use crate::thresholds::Thresholds;
@@ -6,7 +7,8 @@ use crate::thresholds::Thresholds;
 /// A point in normalized burn-down coordinates:
 /// `x` in `0..=1` (0 = window start, 1 = reset),
 /// `y` in `0..=1` (0 = empty / 0% remaining, 1 = full / 100% remaining).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BreakEvenPoint {
     pub x: f64,
     pub y: f64,
@@ -21,7 +23,8 @@ impl BreakEvenPoint {
 }
 
 /// Pure geometry model for a service's break-even burn-down pace graph.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BreakEvenGraph {
     pub remaining_percent: Double,
     pub used_percent: Double,

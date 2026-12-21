@@ -12,6 +12,7 @@ use crate::models::MeterId;
 use crate::presenter::menu_spec::{HostEffect, MenuSpec, UiAction, UiSnapshot};
 use crate::presenter::status_bar::StatusBarSpec;
 use crate::providers::factory::{ProviderFactory, ProviderFactoryContext, default_scripts_dir};
+use crate::providers::script_runner::ScriptRunner;
 use crate::providers::store::MeterStore;
 use crate::sample_meter::SampleMeterTemplate;
 
@@ -83,6 +84,13 @@ pub struct AppController {
 
 impl AppController {
     pub fn new(init: ControllerInit) -> Self {
+        Self::new_with_script_runner(init, None)
+    }
+
+    pub fn new_with_script_runner(
+        init: ControllerInit,
+        script_runner: Option<Arc<dyn ScriptRunner>>,
+    ) -> Self {
         let sandboxed = init.platform.is_sandboxed();
         let (config, config_load_failed, config_error) =
             match PacerConfig::load(&init.config_path, sandboxed) {
@@ -109,6 +117,9 @@ impl AppController {
             config.resolved_thresholds(),
         );
         context.local_offset_secs = init.local_offset_secs;
+        if let Some(sr) = script_runner {
+            context.script_runner = sr;
+        }
         let history = Arc::new(UsageHistoryStore::new(init.history_path));
         let factory = ProviderFactory;
         let store = MeterStore::new(&config, history, factory, &context);
