@@ -27,10 +27,21 @@ impl AgentPrompt {
         app_binary_path: &str,
         platform: TargetPlatform,
     ) -> String {
-        if platform == TargetPlatform::Windows {
-            return Self::render_windows(config_path, app_binary_path);
+        match platform {
+            TargetPlatform::Windows => Self::render_windows(config_path, app_binary_path),
+            TargetPlatform::Linux => Self::render_linux(config_path, app_binary_path),
+            TargetPlatform::MacOS => {
+                Self::render_macos(sandboxed, config_path, scripts_dir_path, app_binary_path)
+            }
         }
+    }
 
+    fn render_macos(
+        sandboxed: bool,
+        config_path: &str,
+        scripts_dir_path: Option<&str>,
+        app_binary_path: &str,
+    ) -> String {
         let mode_section = if sandboxed {
             let scripts_dir = scripts_dir_path
                 .unwrap_or("~/Library/Application Scripts/com.earv1.SecretAgentPacer");
@@ -77,18 +88,26 @@ SecretAgentPacer is running inside Apple's App Sandbox.
             )
         };
 
+        let credential_refs = if sandboxed {
+            "`auth.tokenFile` pointing to a `chmod 600` file inside the authorized config folder"
+        } else {
+            "`auth.tokenFile` pointing to a `chmod 600` file, `auth.env`, or macOS Keychain via `auth.keychainAccount`"
+        };
+
         format!(
             "Help me configure **SecretAgentPacer** (a macOS menu bar burn-down pace tracker) to monitor my AI coding quotas, API budgets, or custom resetting limits.
 
 {mode_section}
 
 ## Security Rule (Strictly Enforced)
-**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` files referenced by `auth.tokenFile`, in macOS Keychain (`auth.keychainAccount`), or read them inside a local collector script.
+- **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Only use credential references ({credential_refs}), or let a local collector script invoke a supported CLI.
+- **Never scan unrelated credential stores or print/echo raw secret values into chat.** Only inspect the specific tools or config paths I confirm.
+- **Prefer supported provider usage CLI commands (where permitted by the provider's ToS)** so each tool handles its own credentials, rather than reading, extracting, or reusing its internal tokens directly.
 
 {payload_contract}
 
 ## Steps to Perform
-1. Inspect what AI tools, quota APIs, billing dashboards, or local credentials I have available on this Mac (ask me if you need to know which providers/budgets I want to track).
+1. Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer, and only inspect the specific tools or config paths I confirm. Prefer supported provider usage CLI commands (where permitted by the provider's ToS) so each tool handles its own credentials instead of reading or extracting its tokens directly, and never scan unrelated credentials or print/echo secret values.
 2. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
 3. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
 {verify_section}",
@@ -111,14 +130,51 @@ SecretAgentPacer is running inside Apple's App Sandbox.
   5. `file` — Read any local JSON file (`\"path\": \"feeds\\\\foo.json\"`) containing a `PacerPayload`.
 
 ## Security Rule (Strictly Enforced)
-**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in restricted files referenced by `auth.tokenFile`, in Windows Credential Manager (`auth.keychainAccount`), or read them inside a local collector script.
+- **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Only use credential references (`auth.tokenFile` pointing to a restricted file, `auth.env`, or Windows Credential Manager via `auth.keychainAccount`), or let a local collector script invoke a supported CLI.
+- **Never scan unrelated credential stores or print/echo raw secret values into chat.** Only inspect the specific tools or config paths I confirm.
+- **Prefer supported provider usage CLI commands (where permitted by the provider's ToS)** so each tool handles its own credentials, rather than reading, extracting, or reusing its internal tokens directly.
 
 {payload_contract}
 
 ## Steps to Perform
-1. Inspect what AI tools, quota APIs, billing dashboards, or local credentials I have available on this PC (ask me if you need to know which providers/budgets I want to track).
+1. Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer, and only inspect the specific tools or config paths I confirm. Prefer supported provider usage CLI commands (where permitted by the provider's ToS) so each tool handles its own credentials instead of reading or extracting its tokens directly, and never scan unrelated credentials or print/echo secret values.
 2. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
 3. Write any needed helper scripts or token files (outside `config.json`).
+## Verification
+1. Validate config (schema + zero-secrets check):
+   `\"{app_binary_path}\" --validate-config --config \"{config_path}\"`
+2. Test live fetch for all enabled meters:
+   `\"{app_binary_path}\" --dump --config \"{config_path}\"`
+3. Confirm every enabled meter prints `used=...` with no `error=`, and set `\"demoMode\": false` in `config.json`.",
+            payload_contract = Self::payload_contract()
+        )
+    }
+
+    fn render_linux(config_path: &str, app_binary_path: &str) -> String {
+        format!(
+            "Help me configure **SecretAgentPacer** (a Linux CLI burn-down pace tracker) to monitor my AI coding quotas, API budgets, or custom resetting limits.
+
+## Mode: Linux CLI
+- Config file: `{config_path}` (typically `~/.config/secretagentpacer/config.json`)
+- CLI binary: `{app_binary_path}` (supports `--validate-config`, `--dump`, `--schema`)
+- Supported meter source types:
+  1. `claude` — Built-in Claude Code OAuth preset (`{{ \"type\": \"claude\" }}`).
+  2. `codex` — Built-in ChatGPT / Codex preset (`{{ \"type\": \"codex\" }}`).
+  3. `http` — Poll any HTTPS JSON endpoint with optional `extract` JSONPath fields (`usedPercent`, `remainingPercent`, `used`/`limit`, `windowSeconds`, `resetsAt`, `historyTimestamps`, `historyValues`). Auth MUST use `\"auth\": {{ \"tokenFile\": \"~/.config/secretagentpacer/tokens/<name>\" }}` (chmod 600) or `\"env\": \"ENV_VAR\"`.
+  4. `command` — Run any local script/CLI (`\"command\": [\"/path/to/script\", \"--json\"]`) that prints a `PacerPayload` JSON object to stdout.
+  5. `file` — Read any local JSON file (`\"path\": \"~/.config/secretagentpacer/feeds/foo.json\"`) containing a `PacerPayload`.
+
+## Security Rule (Strictly Enforced)
+- **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Only use credential references (`auth.tokenFile` pointing to a `chmod 600` file or `auth.env`), or let a local collector script invoke a supported CLI.
+- **Never scan unrelated credential stores or print/echo raw secret values into chat.** Only inspect the specific tools or config paths I confirm.
+- **Prefer supported provider usage CLI commands (where permitted by the provider's ToS)** so each tool handles its own credentials, rather than reading, extracting, or reusing its internal tokens directly.
+
+{payload_contract}
+
+## Steps to Perform
+1. Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer, and only inspect the specific tools or config paths I confirm. Prefer supported provider usage CLI commands (where permitted by the provider's ToS) so each tool handles its own credentials instead of reading or extracting its tokens directly, and never scan unrelated credentials or print/echo secret values.
+2. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
+3. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
 ## Verification
 1. Validate config (schema + zero-secrets check):
    `\"{app_binary_path}\" --validate-config --config \"{config_path}\"`
@@ -159,9 +215,17 @@ Notes:
 mod tests {
     use super::*;
 
+    fn all_platforms() -> [TargetPlatform; 3] {
+        [
+            TargetPlatform::MacOS,
+            TargetPlatform::Windows,
+            TargetPlatform::Linux,
+        ]
+    }
+
     #[test]
     fn prompt_excludes_grafana_and_sandboxed_recommends_token_file() {
-        for platform in [TargetPlatform::MacOS, TargetPlatform::Windows] {
+        for platform in all_platforms() {
             for sandboxed in [false, true] {
                 let prompt = AgentPrompt::render(
                     sandboxed,
@@ -170,7 +234,10 @@ mod tests {
                     "/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer",
                     platform,
                 );
-                assert!(!prompt.to_lowercase().contains("grafana"));
+                assert!(
+                    !prompt.to_lowercase().contains("grafana"),
+                    "prompt for {platform:?} (sandboxed={sandboxed}) should not mention grafana"
+                );
             }
         }
         let sandboxed_prompt = AgentPrompt::render(
@@ -183,5 +250,92 @@ mod tests {
         assert!(sandboxed_prompt.contains("tokenFile"));
         assert!(sandboxed_prompt.contains("do NOT use `security add-generic-password`"));
         assert!(!sandboxed_prompt.contains("-w <token>"));
+    }
+
+    #[test]
+    fn prompt_enforces_consent_first_safety_and_computer_wording_all_platforms() {
+        for platform in all_platforms() {
+            for sandboxed in [false, true] {
+                let prompt = AgentPrompt::render(
+                    sandboxed,
+                    "/tmp/config.json",
+                    None,
+                    "pacer",
+                    platform,
+                );
+                let lower = prompt.to_lowercase();
+
+                assert!(
+                    prompt.contains("on this computer"),
+                    "{platform:?} (sandboxed={sandboxed}) must say 'on this computer'"
+                );
+                assert!(
+                    !lower.contains("on this mac"),
+                    "{platform:?} (sandboxed={sandboxed}) must not say 'on this Mac'"
+                );
+                assert!(
+                    !lower.contains("on this pc"),
+                    "{platform:?} (sandboxed={sandboxed}) must not say 'on this PC'"
+                );
+                assert!(
+                    !lower.contains("local credentials i have available"),
+                    "{platform:?} (sandboxed={sandboxed}) must not invite scanning local credentials"
+                );
+
+                assert!(
+                    prompt.contains("Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer"),
+                    "{platform:?} (sandboxed={sandboxed}) must ask the user first"
+                );
+                assert!(
+                    lower.contains("prefer supported provider usage cli commands")
+                        && lower.contains("tos"),
+                    "{platform:?} (sandboxed={sandboxed}) must prefer supported provider usage CLI commands where permitted by ToS"
+                );
+                assert!(
+                    lower.contains("never scan unrelated credential")
+                        && lower.contains("print/echo"),
+                    "{platform:?} (sandboxed={sandboxed}) must forbid scanning unrelated credentials and printing/echoing secret values"
+                );
+                assert!(
+                    prompt.contains("NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`"),
+                    "{platform:?} (sandboxed={sandboxed}) must forbid raw secrets in config.json"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn linux_prompt_uses_linux_wording_without_macos_references() {
+        for sandboxed in [false, true] {
+            let prompt = AgentPrompt::render(
+                sandboxed,
+                "~/.config/secretagentpacer/config.json",
+                None,
+                "pacer",
+                TargetPlatform::Linux,
+            );
+            let lower = prompt.to_lowercase();
+
+            assert!(
+                prompt.contains("Linux CLI"),
+                "Linux prompt (sandboxed={sandboxed}) should describe Linux CLI"
+            );
+            assert!(
+                prompt.contains("~/.config/secretagentpacer/config.json"),
+                "Linux prompt (sandboxed={sandboxed}) should reference Linux config path"
+            );
+            assert!(
+                !lower.contains("macos menu bar"),
+                "Linux prompt (sandboxed={sandboxed}) must not claim to be a macOS menu bar app"
+            );
+            assert!(
+                !lower.contains("macos keychain"),
+                "Linux prompt (sandboxed={sandboxed}) must not reference macOS Keychain"
+            );
+            assert!(
+                !prompt.contains("~/Library/Application Scripts"),
+                "Linux prompt (sandboxed={sandboxed}) must not reference macOS Application Scripts"
+            );
+        }
     }
 }
