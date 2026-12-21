@@ -8,12 +8,22 @@ The public source code in this repository is licensed under the **GNU General Pu
 
 ## Contributor License Agreement (CLA) & Dual-Licensing Policy
 
-By submitting a pull request, patch, or other contribution to this repository, you confirm that you have the right to submit the contribution and you agree to grant the copyright holder (`earv1`) a **perpetual, worldwide, non-exclusive, irrevocable, royalty-free license** to use, modify, sublicense, and distribute your contribution under both:
+External pull requests require signing the [**Contributor License Agreement (`CLA.md`)**](CLA.md) once before merge.
+
+Under [`CLA.md`](CLA.md), you retain copyright to your own contributions and grant the copyright holder (`earv1`) a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright and patent license** to use, modify, sublicense, distribute, and relicense your contributions under both:
 
 1. **GNU General Public License v3.0 (`GPL-3.0-only`)** for the public open-source distribution, and
-2. **Separate commercial/proprietary terms**, including official Apple App Store distributions for **macOS, iOS, and watchOS**.
+2. **Commercial, proprietary, or app-store terms**, including official Apple App Store distributions for **macOS, iOS, and watchOS** and direct commercial sales.
 
-You retain copyright to your own contributions.
+### How to Sign
+
+On your first pull request, the CLA Assistant GitHub Action bot will post a comment linking to [`CLA.md`](CLA.md) and hold the CLA status check until you reply once with:
+
+```text
+I have read the CLA Document and I hereby sign the CLA
+```
+
+Your signature is recorded in `signatures/cla.json` on the `cla-signatures` branch, and future pull requests from the same GitHub account pass automatically.
 
 ## Guidelines
 
