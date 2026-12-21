@@ -376,4 +376,10 @@ final class StatusController: NSObject, NSMenuDelegate {
         pb.setString(dir.path, forType: .string)
         showTransientBanner("Scripts folder path copied — create \(dir.lastPathComponent) inside Application Scripts")
     }
+
+    private static let githubRepositoryURL = URL(string: "https://github.com/earv1/secretagentpacer")!
+
+    @objc func openGitHub() {
+        NSWorkspace.shared.open(Self.githubRepositoryURL)
+    }
 }

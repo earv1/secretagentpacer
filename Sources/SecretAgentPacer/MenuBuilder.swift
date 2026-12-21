@@ -149,6 +149,11 @@ enum MenuBuilder {
 
         menu.addItem(.separator())
 
+        let github = NSMenuItem(title: "Star on GitHub…", action: #selector(StatusController.openGitHub), keyEquivalent: "")
+        github.target = target
+        github.isEnabled = true
+        menu.addItem(github)
+
         let quit = NSMenuItem(title: "Quit SecretAgentPacer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         quit.isEnabled = true
