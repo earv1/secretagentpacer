@@ -39,14 +39,15 @@ func renderIcon(from source: CGImage, size px: Int) -> NSBitmapImageRep {
     // Transparent outer canvas
     cg.clear(CGRect(x: 0, y: 0, width: s, height: s))
 
-    // Standard macOS Big Sur+ squircle inset (~9.5%) and corner radius (22.5% of card width)
+    // Standard macOS Big Sur+ squircle inset (~9.5%) and corner radius (~22.6% of card width,
+    // matching the trimmed oscilloscope bezel contour cleanly with zero extra edge space)
     let inset = s * 0.095
     let cardRect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let radius = cardRect.width * 0.225
+    let radius = cardRect.width * 0.226
     let cardPath = CGPath(roundedRect: cardRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-    // Matching charcoal backdrop color (#14161A)
-    let bgColor = NSColor(srgbRed: 20.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 1.0).cgColor
+    // Matching charcoal backdrop color (#14181B)
+    let bgColor = NSColor(srgbRed: 20.0 / 255.0, green: 24.0 / 255.0, blue: 27.0 / 255.0, alpha: 1.0).cgColor
 
     // Outer drop shadow
     cg.saveGState()
@@ -60,7 +61,7 @@ func renderIcon(from source: CGImage, size px: Int) -> NSBitmapImageRep {
     cg.fillPath()
     cg.restoreGState()
 
-    // Clip to squircle and draw source artwork centered with balanced breathing room
+    // Clip to squircle and draw trimmed artwork edge-to-edge inside cardRect
     cg.saveGState()
     cg.addPath(cardPath)
     cg.clip()
@@ -68,17 +69,7 @@ func renderIcon(from source: CGImage, size px: Int) -> NSBitmapImageRep {
     cg.setFillColor(bgColor)
     cg.fill(cardRect)
 
-    let drawSize = s * 0.90
-    let drawX = (s - drawSize) * 0.5
-    // Source artwork's bounding box sits slightly above center; shift down by 1.4% to center visually
-    let drawY = (s - drawSize) * 0.5 - s * 0.014
-    cg.draw(source, in: CGRect(x: drawX, y: drawY, width: drawSize, height: drawSize))
-
-    // Subtle glass rim highlight so the dark squircle edge stays crisp on dark wallpapers
-    cg.addPath(cardPath)
-    cg.setStrokeColor(NSColor.white.withAlphaComponent(0.13).cgColor)
-    cg.setLineWidth(max(1.0, s * 0.007))
-    cg.strokePath()
+    cg.draw(source, in: cardRect)
 
     cg.restoreGState()
     NSGraphicsContext.restoreGraphicsState()

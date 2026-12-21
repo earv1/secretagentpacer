@@ -1,10 +1,34 @@
-# SecretAgentPacer
+<p align="center">
+  <img src="docs/icon.png" alt="SecretAgentPacer Icon" width="128" height="128" />
+</p>
 
-A free, open-source macOS menu bar app that turns any resetting AI coding quota, API budget, or rate limit into a crisp **break-even burn-down pace graph**.
+<h1 align="center">SecretAgentPacer</h1>
 
-Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer** is a universal JSON-driven pacing engine with a built-in **Agent Setup Prompt** — click **Copy Agent Setup Prompt** in the menu bar, paste it into Claude Code, Codex, or `pi`, and let your coding agent wire up your meters automatically.
+<p align="center">
+  <strong>A free, open-source macOS menu bar utility for AI coding quotas, API budgets, and resetting rate limits.</strong>
+</p>
 
-![SecretAgentPacer Dark Mode Preview](docs/preview-dark.png)
+> **🤖 INCOMING TRANSMISSION // UNIT: SECRET AGENT PACER**
+>
+> *"Greetings, humans! I hear that you have had trouble managing your token spend. I, Secret Agent Pacer, am here to help you!"*
+
+## Mission Briefing: What I Do
+
+Humans are notoriously bad at eyeballing resetting token budgets. Burn too fast and your coding agents hit a rate-limit wall two days before reset. Ration too cautiously and you leave paid weekly capacity sitting unused at the buzzer.
+
+**I solve this with continuous menu bar telemetry:**
+
+1. **Menu Bar Micro-Bars (Always in Your Peripheral Vision)** — I install a compact set of color-coded vertical bars in your macOS menu bar, one per meter: **green** when you have comfortable headroom, **amber** when you are cruising right on pace, **red** when your current burn rate will empty the tank early, and **grey** if a feed goes offline.
+2. **Break-Even Burn-Down Pace Graphs** — Click my menu bar icon to inspect each meter's full **100% → 0%** burn-down curve plotted against a dashed **even-pace diagonal**. I record **30-minute measurement dots**, fit a **least-squares average burn trend line**, and project either your expected leftover quota at reset or the exact countdown until you hit `0%` (stopping cleanly once depleted or reset).
+3. **Short-Window & Secondary Limits** — Hourly burst caps (like `5h` windows), per-model sub-quotas, and exact reset countdowns appear cleanly right beneath each graph.
+4. **Universal JSON Engine + One-Click Agent Setup (`⌘P`)** — Unlike fragile single-vendor scrapers, I ingest any resetting quota over `http`, local `file`, `command`, or sandboxed `script` connectors — plus built-in `claude` and `codex` presets. Click **Copy Agent Setup Prompt**, paste it into Claude Code, Codex, or `pi`, and let your own coding agent wire up all your meters in ~30 seconds.
+5. **Local-First & Zero-Secrets Security Protocol** — Zero telemetry, zero cloud accounts, and zero tolerance for raw secrets: any API key, Bearer token, cookie, or JWT pasted into `config.json` is strictly rejected. Credentials stay safely in `chmod 600` token files, macOS Keychain, or environment variables.
+
+## Visual Telemetry (Dark & Light Mode)
+
+![SecretAgentPacer Dark Mode](docs/screenshots/mas-dark-2560x1600.png)
+
+![SecretAgentPacer Light Mode](docs/screenshots/mas-light-2560x1600.png)
 
 ## Supported Agents *(more coming soon)*
 
@@ -15,10 +39,10 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 - **Any Custom AI Agent or API Budget** — connect any resetting quota or rate limit via `http`, `file`, `command`, or `script` using **Copy Agent Setup Prompt** (`⌘P`)
 - ***More built-in agent presets coming soon*** *(Cursor, GitHub Copilot, Windsurf, OpenRouter, and more — PRs welcome!)*
 
-## Highlights
+## Capabilities & Specs
 
-- **Break-even burn-down graphs**: See 100% -> 0% remaining quota against the dashed even-pace diagonal, actual 30-minute measurement dots, least-squares average burn trend line, and projected remaining quota (stopping cleanly once depleted or window ends).
-- **Menu bar micro-bars**: Color-coded vertical bars in the macOS menu bar (`green` comfortable, `amber` on pace up to 100% projected, `red` projected > 100% or used >= 90%, `grey` stale/error).
+- **Break-even burn-down graphs**: 100% → 0% remaining quota against the dashed even-pace diagonal, actual 30-minute measurement dots, least-squares average burn trend line, and projected remaining quota / depletion countdown.
+- **Menu bar micro-bars**: Color-coded vertical bars (`green` comfortable, `amber` on pace up to 100% projected, `red` projected > 100% or used >= 90%, `grey` stale/error).
 - **Universal JSON connectors**:
   - `http` — Poll any HTTP/HTTPS JSON endpoint with optional JSONPath `extract` mapping and parallel history arrays.
   - `file` — Read any local `PacerPayload` JSON file written by cron/launchd/background jobs.
@@ -27,9 +51,8 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
   - `claude` & `codex` — Built-in presets for Claude Code and ChatGPT/Codex (Direct build).
   - `demo` — Built-in 30-minute burn-down curves for instant preview and zero-credential onboarding.
 - **Zero-secrets config guard**: Raw API keys, Bearer tokens, cookies, and JWTs inside `config.json` are **strictly rejected**. Always reference `chmod 600` token files (`auth.tokenFile`), macOS Keychain (`auth.keychainAccount`), or environment variables (`auth.env`).
-- **Cached graphs on error**: If an upstream endpoint times out or returns an error, SecretAgentPacer keeps displaying your last known burn-down curve alongside the error message instead of blanking out.
+- **Cached graphs on error**: If an upstream endpoint times out or returns an error, I keep displaying your last known burn-down curve alongside the status message instead of blanking out.
 - **Live config reload**: Edits to `config.json` reload automatically with zero restart.
-
 ## Quick Start
 
 ### Option 1: Homebrew (Recommended)
