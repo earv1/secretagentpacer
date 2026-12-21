@@ -4,16 +4,19 @@ Paste this prompt into **Claude Code**, **Codex**, **pi**, or any coding agent (
 
 ---
 
-Help me configure **SecretAgentPacer** (a macOS menu bar / Windows system tray burn-down pace tracker) to monitor my AI coding quotas, API budgets, or custom resetting limits.
+Help me configure **SecretAgentPacer** (a macOS menu bar, Windows system tray, and Linux CLI burn-down pace tracker) to monitor my AI coding quotas, API budgets, or custom resetting limits.
 
 ## Environment
 - **macOS Direct build config**: `~/.config/secretagentpacer/config.json`
 - **macOS App Store (Sandboxed) config**: click **Copy Agent Setup Prompt** inside the app to get your exact container path and Application Scripts directory.
 - **Windows config**: `%APPDATA%\SecretAgentPacer\config.json` (or `%USERPROFILE%\.config\secretagentpacer\config.json` if absent)
-- **CLI binary**: `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (macOS) or `pacer.exe` / `SecretAgentPacer.exe` (Windows, installed to `%LOCALAPPDATA%\Programs\SecretAgentPacer` and added to user `PATH` by `SecretAgentPacer-windows-x64.msi`) (`--validate-config`, `--dump`, `--schema`)
+- **Linux config**: `~/.config/secretagentpacer/config.json`
+- **CLI binary**: `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (macOS), `pacer.exe` / `SecretAgentPacer.exe` (Windows, installed to `%LOCALAPPDATA%\Programs\SecretAgentPacer` and added to user `PATH` by `SecretAgentPacer-windows-x64.msi`), or `pacer` (Linux) (`--validate-config`, `--dump`, `--schema`)
 
 ## Security Rule (Strictly Enforced)
-**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` token files referenced by `auth.tokenFile`, in macOS Keychain / Windows Credential Manager (`SecretAgentPacer/<account>` via `auth.keychainAccount`), or read them inside a local collector script. On Mac App Store builds, use `auth.tokenFile` inside the folder you selected (sandbox Keychain ACLs make `security add-generic-password` unreliable).
+- **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Only use credential references (`auth.tokenFile` pointing to a `chmod 600` file, `auth.env`, or macOS Keychain / Windows Credential Manager via `auth.keychainAccount`), or let a local collector script invoke a supported CLI. On Mac App Store builds, use `auth.tokenFile` inside the folder you selected (sandbox Keychain ACLs make `security add-generic-password` unreliable).
+- **Never scan unrelated credential stores or print/echo raw secret values into chat.** Only inspect the specific tools or config paths I confirm.
+- **Prefer supported provider usage CLI commands (where permitted by the provider's ToS)** so each tool handles its own credentials, rather than reading, extracting, or reusing its internal tokens directly.
 
 ## Universal `PacerPayload` JSON Contract
 Any `file`, `command`, `script`, or direct `http` meter only needs to output:
@@ -39,7 +42,7 @@ You may supply `usedPercent`, OR `remainingPercent`, OR `used` + `limit`.
 `http`, `file`, `command`, `script`, and (Direct installs only) the built-in `claude` / `codex` presets. Mac App Store builds support `http`, `file`, and `script`.
 
 ## Steps to Perform
-1. Inspect what AI tools, quota APIs, billing endpoints, or local credentials I have available on this Mac (ask me if you need to know which providers/budgets I want to track).
+1. Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer, and only inspect the specific tools or config paths I confirm. Prefer supported provider usage CLI commands (where permitted by the provider's ToS) so each tool handles its own credentials instead of reading or extracting its tokens directly, and never scan unrelated credentials or print/echo secret values.
 2. Write or update my SecretAgentPacer `config.json` with `"version": 1`, `"enabled": true`, `"demoMode": false`, and one meter entry per quota.
 3. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
 4. Validate with `--validate-config` and verify live readings with `--dump` (or test collector scripts directly in sandbox mode).
