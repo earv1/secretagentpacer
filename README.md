@@ -29,10 +29,10 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 Installs **SecretAgentPacer.app** plus the **`pacer`** CLI command:
 
 ```bash
-brew install --cask --no-quarantine earv1/tap/agentpacer
+brew install --cask --no-quarantine earv1/tap/secretagentpacer
 ```
 
-*(The `--no-quarantine` flag skips the Gatekeeper warning while `v0.1.0` is ad-hoc signed; Apple Developer ID notarization is planned.)*
+*(Alias: `earv1/tap/agentpacer`. The `--no-quarantine` flag skips the Gatekeeper warning while `v0.1.0` is ad-hoc signed; Apple Developer ID notarization is planned.)*
 
 ### Option 2: Download the DMG (Apple Silicon & Intel, macOS 14+)
 
@@ -60,7 +60,7 @@ Or build a universal `.dmg` yourself:
 UNIVERSAL=true VERSION=0.1.0 ./scripts/package-dmg.sh
 ```
 
-The Homebrew Cask definition lives at [`packaging/homebrew/agentpacer.rb`](packaging/homebrew/agentpacer.rb).
+The Homebrew Cask definition lives at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).
 
 ### Configure with Your Coding Agent (30 seconds)
 

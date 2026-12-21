@@ -1,4 +1,4 @@
-cask "agentpacer" do
+cask "secretagentpacer" do
   version "0.1.0"
   sha256 "d6cbde5531477e999132c5d711470d26c25e30aa7f2fe953147991273c2b4544"
 
