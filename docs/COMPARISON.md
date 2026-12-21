@@ -58,7 +58,7 @@ At the same time, established alternatives have clear strengths—particularly *
 
 | App | Price | Platforms | Providers / Feeds | Visualization & Pace | Credential Model | MAS Ratings (`2026-12-21`) |
 |---|---|---|---|---|---|---|
-| **SecretAgentPacer** *(MAS build in review)* | Free | macOS 14+ (sandboxed) | `claude`, `codex` + `http`, `grafana`, security-scoped `file`, `NSUserUnixTask` `script` | Micro-bars + break-even burn-down graphs; Demo Mode on first run | Zero-secret config (Keychain, user-selected token files; no cookie scraping) | In review |
+| **SecretAgentPacer** *(MAS build in review)* | Free | macOS 14+ (sandboxed) | `claude`, `codex` + `http`, `grafana`, security-scoped `file`, `NSUserUnixTask` `script` | Micro-bars + break-even burn-down graphs; first-run Onboarding choice (Prompt, Sample File, or Demo) | Zero-secret config (Keychain, user-selected token files; no cookie scraping) | In review |
 | **[Nowdex](https://apps.apple.com/us/app/nowdex/id6791450777)** | Free | Mac, iOS, iPad | Fixed provider list | Widgets | Key stored on device, iCloud sync | 4.67 (21) |
 | **[Usage for Claude, GPT & Gemini](https://apps.apple.com/us/app/usage-for-claude-gpt-gemini/id6755173244)** | Free (IAP) | Mac, iOS, iPad, Watch | 4 fixed providers | Up to 90-day history, widgets | Official sign-in, iCloud sync | 4.69 (13) |
 | **[Usage Tracker for Claude](https://apps.apple.com/us/app/usage-tracker-for-claude/id6835397791)** | Free | Mac, iOS | Claude | Menu bar gauge + under/on/over-pace indicator | Official sign-in, Keychain | 5.0 (1) |
@@ -98,7 +98,7 @@ These tools are complementary rather than direct substitutes for a menu bar pace
 
 The US Mac App Store has 25+ free or freemium AI usage trackers, though most have few or zero ratings. Apps like **Nowdex** and **Usage for Claude, GPT & Gemini** stand out for **iOS, iPadOS, and Apple Watch companion widgets** with iCloud sync—features SecretAgentPacer does not currently ship.
 
-Most MAS trackers rely on signing into provider accounts via embedded web views or provider-specific OAuth flows and fixed provider lists. SecretAgentPacer's sandboxed MAS build (`AppStore.entitlements`) avoids browser cookie scraping altogether: it launches in **Demo Mode** with zero credentials and supports `http`, `grafana`, security-scoped `file` bookmarks, and `NSUserUnixTask` `script` connectors.
+Most MAS trackers rely on signing into provider accounts via embedded web views or provider-specific OAuth flows and fixed provider lists. SecretAgentPacer's sandboxed MAS build (`AppStore.entitlements`) avoids browser cookie scraping altogether: it launches in **Onboarding** with zero credentials (offering Copy Agent Setup Prompt, Create Sample File Meter, or Try Demo Mode) and supports `http`, `grafana`, security-scoped `file` bookmarks, and `NSUserUnixTask` `script` connectors.
 
 ---
 
