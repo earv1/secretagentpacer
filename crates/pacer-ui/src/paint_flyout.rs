@@ -187,7 +187,9 @@ pub fn paint_flyout(
                 let text_y = cur_y + (row_h - lh) * 0.5;
 
                 if *checked == Some(true) {
-                    canvas.draw_text("✓", 16.0, text_y, 13.0, FontWeight::SemiBold, text_color);
+                    let cy = cur_y + row_h * 0.5;
+                    canvas.draw_line(16.5, cy + 0.5, 19.5, cy + 3.5, 1.6, text_color);
+                    canvas.draw_line(19.5, cy + 3.5, 25.0, cy - 3.5, 1.6, text_color);
                 }
 
                 let title_x = 34.0f32;
@@ -242,13 +244,22 @@ pub fn paint_flyout(
                     FontWeight::Regular,
                     text_color,
                 );
-                let (cw, _) = canvas.measure_text("▸", 12.0, FontWeight::Regular);
-                canvas.draw_text(
-                    "▸",
-                    FLYOUT_WIDTH - 18.0 - cw,
-                    text_y,
-                    12.0,
-                    FontWeight::Regular,
+                let chevron_x = FLYOUT_WIDTH - 22.0;
+                let chevron_cy = cur_y + row_h * 0.5;
+                canvas.draw_line(
+                    chevron_x,
+                    chevron_cy - 3.5,
+                    chevron_x + 4.0,
+                    chevron_cy,
+                    1.4,
+                    theme.label_secondary,
+                );
+                canvas.draw_line(
+                    chevron_x + 4.0,
+                    chevron_cy,
+                    chevron_x,
+                    chevron_cy + 3.5,
+                    1.4,
                     theme.label_secondary,
                 );
                 cur_y += row_h;

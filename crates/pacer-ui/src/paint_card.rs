@@ -249,8 +249,9 @@ fn paint_timeline_chart(
     let plot_max_y = origin_y + (chart.plot_rect.y + chart.plot_rect.height) as f32;
 
     // 1. Horizontal gridlines & Y-axis labels
-    for (idx, (y_coord, label)) in chart.y_ticks.iter().enumerate() {
-        let y = origin_y + *y_coord as f32;
+    let plot_h = plot_max_y - plot_min_y;
+    for (idx, (y_frac, label)) in chart.y_ticks.iter().enumerate() {
+        let y = plot_max_y - (*y_frac as f32) * plot_h;
         let line_color = if idx == chart.y_ticks.len().saturating_sub(1) {
             theme.zero_grid_line
         } else {
