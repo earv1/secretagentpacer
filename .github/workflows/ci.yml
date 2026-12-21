@@ -44,8 +44,6 @@ jobs:
           "$BIN" --render-preview /tmp/ci-preview
           test -s /tmp/ci-preview/preview-dark.png
           test -s /tmp/ci-preview/preview-light.png
-          test -s /tmp/ci-preview/preview-dark.png
-          test -s /tmp/ci-preview/preview-light.png
 
   rust-linux:
     runs-on: ubuntu-latest
