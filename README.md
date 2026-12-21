@@ -76,10 +76,10 @@ brew install --cask earv1/tap/secretagentpacer
 
 ### Option 3: Windows (System Tray & `pacer.exe`)
 
-1. Download **`SecretAgentPacer-windows-x64.zip`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest) (or CI artifacts).
-2. Extract `SecretAgentPacer.exe` and `pacer.exe` into a folder (and optionally add it to `PATH`).
-3. Launch **`SecretAgentPacer.exe`**:
-   - Left-click the tray icon for the Dark/Light burn-down flyout; right-click for the native tray menu (including **Launch at Login** via `HKCU\...\Run`).
+1. Download **`SecretAgentPacer-windows-x64.msi`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest) (or CI artifacts).
+2. Run the per-user `.msi` installer (no admin / UAC elevation required): it installs `SecretAgentPacer.exe` and `pacer.exe` to `%LOCALAPPDATA%\Programs\SecretAgentPacer`, creates a **SecretAgentPacer** Start Menu shortcut, adds the install folder to your user `PATH`, and registers in Windows Settings → Apps for clean uninstall.
+3. Launch **SecretAgentPacer** from the Start Menu (or run `pacer --help` from any new terminal):
+   - Left-click the tray icon for the Dark/Light burn-down flyout; right-click for the native tray menu (including **Launch at Login** via `HKCU\...\Run`, automatically cleaned up on uninstall).
    - Reads `%APPDATA%\SecretAgentPacer\config.json` (or `~/.config/secretagentpacer/config.json` if `%APPDATA%\SecretAgentPacer\config.json` does not exist yet).
    - Stores `auth.keychainAccount` credentials in Windows Credential Manager under `SecretAgentPacer/<account>`.
 
@@ -105,6 +105,12 @@ UNIVERSAL=true VERSION=0.1.2 ./scripts/package-dmg.sh
 git clone https://github.com/earv1/secretagentpacer.git
 cd secretagentpacer
 cargo build --release -p pacer-windows -p pacer-cli
+```
+
+Or build the per-user `.msi` installer yourself (requires WiX v5: `dotnet tool install --global wix --version 5.0.2`):
+
+```powershell
+.\scripts\package-windows-msi.ps1
 ```
 
 The Homebrew Cask definition lives at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).

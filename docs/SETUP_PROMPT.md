@@ -10,7 +10,7 @@ Help me configure **SecretAgentPacer** (a macOS menu bar / Windows system tray b
 - **macOS Direct build config**: `~/.config/secretagentpacer/config.json`
 - **macOS App Store (Sandboxed) config**: click **Copy Agent Setup Prompt** inside the app to get your exact container path and Application Scripts directory.
 - **Windows config**: `%APPDATA%\SecretAgentPacer\config.json` (or `%USERPROFILE%\.config\secretagentpacer\config.json` if absent)
-- **CLI binary**: `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (macOS) or `pacer.exe` / `SecretAgentPacer.exe` (Windows) (`--validate-config`, `--dump`, `--schema`)
+- **CLI binary**: `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (macOS) or `pacer.exe` / `SecretAgentPacer.exe` (Windows, installed to `%LOCALAPPDATA%\Programs\SecretAgentPacer` and added to user `PATH` by `SecretAgentPacer-windows-x64.msi`) (`--validate-config`, `--dump`, `--schema`)
 
 ## Security Rule (Strictly Enforced)
 **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` token files referenced by `auth.tokenFile`, in macOS Keychain / Windows Credential Manager (`SecretAgentPacer/<account>` via `auth.keychainAccount`), or read them inside a local collector script. On Mac App Store builds, use `auth.tokenFile` inside the folder you selected (sandbox Keychain ACLs make `security add-generic-password` unreliable).

@@ -6,7 +6,7 @@ SecretAgentPacer reads its configuration from:
 - **Mac App Store (Sandboxed) build**: `~/Library/Containers/com.earv1.SecretAgentPacer/Data/Library/Application Support/SecretAgentPacer/config.json` (or any folder chosen via **Choose Config Folder…**)
 - **Override**: `--config /path/to/config.json` or `SECRETAGENTPACER_CONFIG=/path/to/config.json`
 
-Run `SecretAgentPacer --schema` (or `pacer.exe --schema` on Windows) to print the full Draft 2020-12 JSON Schema, and `--validate-config` / `--dump` to validate and test live fetches.
+Run `SecretAgentPacer --schema` (or `pacer --schema` on Windows after installing `SecretAgentPacer-windows-x64.msi`) to print the full Draft 2020-12 JSON Schema, and `--validate-config` / `--dump` to validate and test live fetches.
 
 ## Zero-Secrets Policy
 
