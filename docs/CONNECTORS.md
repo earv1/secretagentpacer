@@ -1,11 +1,12 @@
 # Connectors & Config Reference
 
 SecretAgentPacer reads its configuration from:
-- **Direct build**: `~/.config/secretagentpacer/config.json`
+- **macOS / Linux Direct build**: `~/.config/secretagentpacer/config.json`
+- **Windows**: `%APPDATA%\SecretAgentPacer\config.json` (falls back to `%USERPROFILE%\.config\secretagentpacer\config.json` if present)
 - **Mac App Store (Sandboxed) build**: `~/Library/Containers/com.earv1.SecretAgentPacer/Data/Library/Application Support/SecretAgentPacer/config.json` (or any folder chosen via **Choose Config Folder…**)
 - **Override**: `--config /path/to/config.json` or `SECRETAGENTPACER_CONFIG=/path/to/config.json`
 
-Run `SecretAgentPacer --schema` to print the full Draft 2020-12 JSON Schema.
+Run `SecretAgentPacer --schema` (or `pacer.exe --schema` on Windows) to print the full Draft 2020-12 JSON Schema, and `--validate-config` / `--dump` to validate and test live fetches.
 
 ## Zero-Secrets Policy
 
@@ -13,7 +14,7 @@ Run `SecretAgentPacer --schema` to print the full Draft 2020-12 JSON Schema.
 
 Instead, reference credentials safely via `auth`:
 - `tokenFile`: path to a `chmod 600` file containing only the raw secret
-- `keychainAccount`: account name inside SecretAgentPacer's Keychain service (`com.earv1.SecretAgentPacer`)
+- `keychainAccount`: account name inside macOS Keychain (`com.earv1.SecretAgentPacer`) or Windows Credential Manager (`SecretAgentPacer/<account>`)
 - `env`: environment variable name (Direct build)
 
 ## Universal `PacerPayload` JSON
