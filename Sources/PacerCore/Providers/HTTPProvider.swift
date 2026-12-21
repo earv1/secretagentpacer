@@ -3,8 +3,36 @@ import Foundation
 /// Generic HTTP/HTTPS JSON connector.
 /// Supports direct `PacerPayload` responses OR custom API responses via declarative `HTTPExtractConfig` JSONPath mapping.
 /// Works in both Direct builds and Mac App Store Sandbox (`com.apple.security.network.client`).
-public struct HTTPProvider: UsageProvider {
+public struct HTTPProvider: UsageProvider, ConfigurableProvider {
+    public static let sourceType: MeterSourceType = .http
     public let meterID: MeterID
+
+    public static func make(for meter: MeterConfig, context: ProviderFactoryContext) -> any UsageProvider {
+        let src = meter.source
+        guard let rawURL = src.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: rawURL),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "https" || scheme == "http"),
+              url.host != nil else {
+            return InvalidMeterProvider(meterID: meter.id, message: "Meter \"\(meter.id.rawValue)\" has an invalid source.url")
+        }
+        return HTTPProvider(
+            meterID: meter.id,
+            url: url,
+            method: src.method ?? "GET",
+            headers: src.headers ?? [:],
+            body: src.body.map { Data($0.utf8) },
+            auth: src.auth,
+            extract: src.extract,
+            timeoutSeconds: src.timeoutSeconds ?? 20,
+            sourceLabel: src.sourceLabel ?? "http",
+            baseDir: context.configBaseDir,
+            home: context.home,
+            transport: context.transport,
+            environment: context.environment,
+            keychainReader: context.keychainReader
+        )
+    }
     public let url: URL
     public let method: String
     public let headers: [String: String]
@@ -79,30 +107,12 @@ public struct HTTPProvider: UsageProvider {
     }
 
     private func resolveAuthToken(_ auth: HTTPAuthConfig) throws -> String? {
-        if let tokenFile = auth.tokenFile?.trimmingCharacters(in: .whitespacesAndNewlines), !tokenFile.isEmpty {
-            let expanded = PacerConfig.expandPath(tokenFile, relativeTo: baseDir, home: home)
-            let token: String
-            do {
-                token = try String(contentsOfFile: expanded, encoding: .utf8)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            } catch {
-                throw ProviderError("Could not read tokenFile \(expanded): \(error.localizedDescription)")
-            }
-            guard !token.isEmpty else {
-                throw ProviderError("tokenFile \(expanded) is empty")
-            }
-            return token
-        }
-        if let keychainAccount = auth.keychainAccount?.trimmingCharacters(in: .whitespacesAndNewlines), !keychainAccount.isEmpty {
-            return try keychainReader(keychainAccount)
-        }
-        if let envName = auth.env?.trimmingCharacters(in: .whitespacesAndNewlines), !envName.isEmpty {
-            guard let val = environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty else {
-                throw ProviderError("Environment variable \(envName) is not set")
-            }
-            return val
-        }
-        return nil
+        try auth.resolveToken(
+            baseDir: baseDir,
+            home: home,
+            environment: environment,
+            keychainReader: keychainReader
+        )
     }
 
     public static func parseExtracted(data: Data,

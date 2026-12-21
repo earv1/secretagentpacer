@@ -44,7 +44,7 @@ public struct ThresholdsConfig: Codable, Equatable, Sendable {
 }
 
 /// Safe indirection for HTTP authentication (never stores raw secrets in config.json).
-public struct HTTPAuthConfig: Codable, Equatable, Sendable {
+public struct HTTPAuthConfig: Codable, Equatable, Hashable, Sendable {
     /// Header name to set (default: "Authorization").
     public var header: String?
     /// Prefix prepended to the resolved secret (default: "Bearer "). Use "" for raw header value.
@@ -75,6 +75,35 @@ public struct HTTPAuthConfig: Codable, Equatable, Sendable {
 
     public var effectivePrefix: String {
         prefix ?? "Bearer "
+    }
+    public func resolveToken(baseDir: URL? = nil,
+                             home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                             environment: [String: String] = ProcessInfo.processInfo.environment,
+                             keychainReader: @Sendable (String) throws -> String = { try KeychainStore.readSecret(account: $0) }) throws -> String? {
+        if let tokenFile = tokenFile?.trimmingCharacters(in: .whitespacesAndNewlines), !tokenFile.isEmpty {
+            let expanded = PacerConfig.expandPath(tokenFile, relativeTo: baseDir, home: home)
+            let token: String
+            do {
+                token = try String(contentsOfFile: expanded, encoding: .utf8)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch {
+                throw ProviderError("Could not read tokenFile \(expanded): \(error.localizedDescription)")
+            }
+            guard !token.isEmpty else {
+                throw ProviderError("tokenFile \(expanded) is empty")
+            }
+            return token
+        }
+        if let keychainAccount = keychainAccount?.trimmingCharacters(in: .whitespacesAndNewlines), !keychainAccount.isEmpty {
+            return try keychainReader(keychainAccount)
+        }
+        if let envName = env?.trimmingCharacters(in: .whitespacesAndNewlines), !envName.isEmpty {
+            guard let val = environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty else {
+                throw ProviderError("Environment variable \(envName) is not set")
+            }
+            return val
+        }
+        return nil
     }
 }
 
@@ -138,6 +167,7 @@ public enum MeterSourceType: String, Codable, Equatable, Sendable, CaseIterable 
     case http
     case command
     case script
+    case grafana
     case demo
 }
 
@@ -170,6 +200,15 @@ public struct MeterSourceConfig: Codable, Equatable, Sendable {
     public var script: String?
     public var arguments: [String]?
 
+    // Grafana datasource options (Works in Direct + App Store Sandbox)
+    public var datasourceUid: String?
+    public var datasourceType: String?
+    public var table: String?
+    public var bucketPrefix: String?
+    public var bucketId: String?
+    public var lookbackDays: Int?
+    public var staleNoteMinutes: Double?
+
     // Demo source options
     public var profile: String?
 
@@ -192,6 +231,13 @@ public struct MeterSourceConfig: Codable, Equatable, Sendable {
                 command: [String]? = nil,
                 script: String? = nil,
                 arguments: [String]? = nil,
+                datasourceUid: String? = nil,
+                datasourceType: String? = nil,
+                table: String? = nil,
+                bucketPrefix: String? = nil,
+                bucketId: String? = nil,
+                lookbackDays: Int? = nil,
+                staleNoteMinutes: Double? = nil,
                 profile: String? = nil,
                 timeoutSeconds: TimeInterval? = nil,
                 sourceLabel: String? = nil) {
@@ -210,6 +256,13 @@ public struct MeterSourceConfig: Codable, Equatable, Sendable {
         self.command = command
         self.script = script
         self.arguments = arguments
+        self.datasourceUid = datasourceUid
+        self.datasourceType = datasourceType
+        self.table = table
+        self.bucketPrefix = bucketPrefix
+        self.bucketId = bucketId
+        self.lookbackDays = lookbackDays
+        self.staleNoteMinutes = staleNoteMinutes
         self.profile = profile
         self.timeoutSeconds = timeoutSeconds
         self.sourceLabel = sourceLabel
@@ -498,6 +551,32 @@ public struct PacerConfig: Codable, Equatable, Sendable {
                 if s.isEmpty || s.contains("/") || s.contains("..") {
                     issues.append("Meter \"\(rawID)\" source.script must be a filename inside Application Scripts (no path separators)")
                 }
+            case .grafana:
+                let u = src.url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard let parsed = URL(string: u), let scheme = parsed.scheme?.lowercased(),
+                      (scheme == "https" || scheme == "http"), parsed.host != nil else {
+                    issues.append("Meter \"\(rawID)\" source.url must be a valid http(s) URL")
+                    break
+                }
+                let uid = src.datasourceUid?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if uid.isEmpty {
+                    issues.append("Meter \"\(rawID)\" source.datasourceUid must not be empty")
+                }
+                let prefix = src.bucketPrefix?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let exactID = src.bucketId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if prefix.isEmpty && exactID.isEmpty {
+                    issues.append("Meter \"\(rawID)\" must set source.bucketPrefix or source.bucketId")
+                }
+                if let rawTable = src.table?.trimmingCharacters(in: .whitespacesAndNewlines), !rawTable.isEmpty,
+                   !GrafanaProvider.isSafeSQLIdentifier(rawTable) {
+                    issues.append("Meter \"\(rawID)\" source.table must be a valid SQL identifier (letters, digits, underscores, dots)")
+                }
+                if let days = src.lookbackDays, (days < 1 || days > 30) {
+                    issues.append("Meter \"\(rawID)\" source.lookbackDays must be between 1 and 30")
+                }
+                if let staleMins = src.staleNoteMinutes, staleMins < 0 {
+                    issues.append("Meter \"\(rawID)\" source.staleNoteMinutes must be >= 0")
+                }
             case .demo:
                 break
             }
@@ -632,7 +711,7 @@ public struct PacerConfig: Codable, Equatable, Sendable {
                     "type": "object",
                     "required": ["type"],
                     "properties": {
-                      "type": { "enum": ["claude", "codex", "file", "http", "command", "script", "demo"] },
+                      "type": { "enum": ["claude", "codex", "file", "http", "command", "script", "grafana", "demo"] },
                       "credentialsPath": { "type": "string" },
                       "keychainService": { "type": "string" },
                       "authPath": { "type": "string" },
@@ -675,6 +754,13 @@ public struct PacerConfig: Codable, Equatable, Sendable {
                       "command": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
                       "script": { "type": "string", "description": "Filename inside ~/Library/Application Scripts/com.earv1.SecretAgentPacer/" },
                       "arguments": { "type": "array", "items": { "type": "string" } },
+                      "datasourceUid": { "type": "string", "description": "Grafana datasource UID for type=grafana" },
+                      "datasourceType": { "type": "string", "default": "grafana-postgresql-datasource" },
+                      "table": { "type": "string", "default": "quota_snapshots" },
+                      "bucketPrefix": { "type": "string", "description": "Filter Grafana quota_snapshots by bucket_id prefix (e.g. 'codex-', 'gemini-')" },
+                      "bucketId": { "type": "string", "description": "Exact bucket_id to match in Grafana quota_snapshots" },
+                      "lookbackDays": { "type": "integer", "minimum": 1, "maximum": 30, "default": 8 },
+                      "staleNoteMinutes": { "type": "number", "minimum": 0, "default": 45 },
                       "profile": { "enum": ["onPace", "ahead", "heavy"] },
                       "timeoutSeconds": { "type": "number", "default": 20 },
                       "sourceLabel": { "type": "string" }

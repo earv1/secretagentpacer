@@ -237,4 +237,140 @@ final class PacerPayloadAndProvidersTests: XCTestCase {
         XCTAssertEqual(snap.others[0].usedPercent, 0)
         XCTAssertEqual(snap.others[1].usedPercent, 1)
     }
+
+    func testProviderFactorySelectsConsumerForEverySourceTypeAndSupportsCustomRegistration() async throws {
+        let factory = ProviderFactory.default
+        XCTAssertEqual(factory.registeredTypes(), Set(MeterSourceType.allCases))
+
+        let ctx = ProviderFactoryContext()
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "c", name: "C", source: .init(type: .claude)), context: ctx) is ClaudeProvider)
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "x", name: "X", source: .init(type: .codex)), context: ctx) is CodexProvider)
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "f", name: "F", source: .init(type: .file, path: "/tmp/a.json")), context: ctx) is FileProvider)
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "h", name: "H", source: .init(type: .http, url: "https://example.com")), context: ctx) is HTTPProvider)
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "cmd", name: "Cmd", source: .init(type: .command, command: ["/bin/echo"])), context: ctx) is CommandProvider)
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "s", name: "S", source: .init(type: .script, script: "run.sh")), context: ctx) is UserScriptProvider)
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "g", name: "G", source: .init(type: .grafana, url: "https://grafana.example.com", datasourceUid: "tsdb", bucketPrefix: "codex-")), context: ctx) is GrafanaProvider)
+        XCTAssertTrue(factory.makeProvider(for: MeterConfig(id: "d", name: "D", source: .init(type: .demo)), context: ctx) is DemoProvider)
+
+        // Custom builder registration overrides consumer selection cleanly.
+        var custom = ProviderFactory.default
+        let now = Date()
+        let stub = UsageSnapshot(
+            meterID: "custom",
+            usedPercent: 12,
+            windowSeconds: nil,
+            resetsAt: nil,
+            source: "custom",
+            observedAt: now,
+            fetchedAt: now
+        )
+        custom.register(.demo) { meter, _ in
+            CountingProvider(meterID: meter.id, result: .success(stub))
+        }
+        let chosen = custom.makeProvider(for: MeterConfig(id: "custom", name: "Custom", source: .init(type: .demo)), context: ctx)
+        let fetched = try await chosen.fetch(now: Date())
+        XCTAssertEqual(fetched.source, "custom")
+        XCTAssertEqual(fetched.usedPercent, 12)
+    }
+
+    func testGrafanaProviderFactoryCoalescesQueriesAndParsesBuckets() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("sap-grafana-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let tokenURL = tmpDir.appendingPathComponent("grafana.token")
+        try "test-grafana-token\n".write(to: tokenURL, atomically: true, encoding: .utf8)
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let weeklyReset = now.addingTimeInterval(3 * 86_400).timeIntervalSince1970
+        let fiveHourReset = now.addingTimeInterval(2 * 3_600).timeIntervalSince1970
+        let t1 = now.addingTimeInterval(-3_600).timeIntervalSince1970
+        let t2 = now.addingTimeInterval(-300).timeIntervalSince1970
+
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var count = 0
+            func inc() { lock.lock(); count += 1; lock.unlock() }
+        }
+        let calls = Counter()
+
+        let transport = MockHTTPTransport { req in
+            calls.inc()
+            XCTAssertEqual(req.url?.absoluteString, "https://grafana.example.com/api/ds/query")
+            XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer test-grafana-token")
+            let payload: [String: Any] = [
+                "results": [
+                    "A": [
+                        "frames": [
+                            [
+                                "schema": [
+                                    "fields": [
+                                        ["name": "ts_epoch"],
+                                        ["name": "bucket_id"],
+                                        ["name": "group_name"],
+                                        ["name": "window_kind"],
+                                        ["name": "remaining_fraction"],
+                                        ["name": "reset_epoch"],
+                                    ],
+                                ],
+                                "data": [
+                                    "values": [
+                                        [t1, t2, t2, t2],
+                                        ["codex-weekly", "codex-weekly", "codex-5h", "gemini-weekly"],
+                                        ["Codex", "Codex", "Codex", "Gemini"],
+                                        ["weekly", "weekly", "5h", "weekly"],
+                                        [0.70, 0.55, 0.80, 0.90],
+                                        [weeklyReset, weeklyReset, fiveHourReset, weeklyReset],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ]
+            return (try JSONSerialization.data(withJSONObject: payload), 200)
+        }
+
+        let meters = [
+            MeterConfig(
+                id: "codex",
+                name: "Codex",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com/",
+                    auth: HTTPAuthConfig(tokenFile: "grafana.token"),
+                    datasourceUid: "pi-metrics-tsdb",
+                    bucketPrefix: "codex-"
+                )
+            ),
+            MeterConfig(
+                id: "gemini",
+                name: "Gemini",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com",
+                    auth: HTTPAuthConfig(tokenFile: "grafana.token"),
+                    datasourceUid: "pi-metrics-tsdb",
+                    bucketPrefix: "gemini-"
+                )
+            ),
+        ]
+
+        let context = ProviderFactoryContext(configBaseDir: tmpDir, transport: transport)
+        let providers = ProviderFactory.default.makeProviders(for: meters, context: context)
+        let codexSnap = try await providers["codex"]!.fetch(now: now)
+        let geminiSnap = try await providers["gemini"]!.fetch(now: now)
+
+        // Both meters point at the same Grafana endpoint/datasource/auth and must coalesce into 1 HTTP call.
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(codexSnap.usedPercent, 45.0, accuracy: 0.01)
+        XCTAssertEqual(codexSnap.windowSeconds, 604_800)
+        XCTAssertEqual(codexSnap.detail, "Codex weekly")
+        XCTAssertEqual(codexSnap.others.count, 1)
+        XCTAssertEqual(codexSnap.others[0].label, "Codex 5h")
+        XCTAssertEqual(codexSnap.others[0].usedPercent, 20.0, accuracy: 0.01)
+        XCTAssertEqual(codexSnap.historicalSamples.count, 2)
+        XCTAssertEqual(geminiSnap.usedPercent, 10.0, accuracy: 0.01)
+        XCTAssertEqual(geminiSnap.detail, "Gemini weekly")
+    }
 }

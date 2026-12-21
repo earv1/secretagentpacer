@@ -1,8 +1,23 @@
 import Foundation
 
 /// Runs a local command/script (Direct build) and parses stdout as a `PacerPayload` JSON object.
-public struct CommandProvider: UsageProvider {
+public struct CommandProvider: UsageProvider, ConfigurableProvider {
+    public static let sourceType: MeterSourceType = .command
     public let meterID: MeterID
+
+    public static func make(for meter: MeterConfig, context: ProviderFactoryContext) -> any UsageProvider {
+        let src = meter.source
+        return CommandProvider(
+            meterID: meter.id,
+            command: src.command ?? [],
+            timeoutSeconds: src.timeoutSeconds ?? 20,
+            sourceLabel: src.sourceLabel ?? "command",
+            runner: context.runner,
+            baseDir: context.configBaseDir,
+            home: context.home,
+            sandboxed: context.sandboxed
+        )
+    }
     public let command: [String]
     public let timeoutSeconds: TimeInterval
     public let sourceLabel: String

@@ -51,6 +51,7 @@ Timestamps (`resetsAt`, `observedAt`, `history[].timestamp`) accept ISO-8601 str
 | Type | Direct Build | Mac App Store Sandbox | Description |
 | --- | :---: | :---: | --- |
 | `http` | Yes | Yes | Poll HTTP/HTTPS JSON endpoint directly or via `extract` JSONPath mapping |
+| `grafana` | Yes | Yes | Query a Grafana PostgreSQL / TimescaleDB datasource (`/api/ds/query`) with automatic request coalescing |
 | `file` | Yes | Yes (within authorized folder) | Read a `PacerPayload` JSON file from disk |
 | `script` | Yes | Yes (`NSUserUnixTask`) | Run an executable inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` |
 | `command` | Yes | No | Run any local command/script and parse stdout as `PacerPayload` |
@@ -81,4 +82,24 @@ When an API doesn't return `PacerPayload` directly, map fields using dot/bracket
 }
 ```
 
-For time-series APIs (such as Grafana `/api/ds/query` or Prometheus), also set `historyTimestamps`, `historyValues`, and optionally `historyValuesAreRemaining: true` and `percentScale: 100`.
+For time-series APIs (such as Prometheus or custom endpoints), also set `historyTimestamps`, `historyValues`, and optionally `historyValuesAreRemaining: true` and `percentScale: 100`.
+
+## Grafana Datasource (`type: "grafana"`)
+
+For teams storing quota snapshots in a Grafana PostgreSQL / TimescaleDB table (`ts`, `bucket_id`, `group_name`, `window_kind`, `remaining_fraction`, `reset_time`), configure one meter per bucket prefix or exact bucket ID. Multiple meters pointing at the same Grafana endpoint automatically share a single coalesced `/api/ds/query` call per refresh cycle:
+
+```json
+{
+  "id": "codex",
+  "name": "Codex",
+  "source": {
+    "type": "grafana",
+    "url": "https://grafana.example.com",
+    "datasourceUid": "metrics-tsdb",
+    "bucketPrefix": "codex-",
+    "auth": {
+      "tokenFile": "~/.config/secretagentpacer/tokens/grafana"
+    }
+  }
+}
+```

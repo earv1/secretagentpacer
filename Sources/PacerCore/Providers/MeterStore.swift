@@ -1,20 +1,12 @@
 import Foundation
 
-/// Placeholder provider used when a meter's source configuration is malformed.
-struct InvalidMeterProvider: UsageProvider {
-    let meterID: MeterID
-    let message: String
-    func fetch(now: Date) async throws -> UsageSnapshot {
-        throw ProviderError(message)
-    }
-}
-
 @MainActor
 public final class MeterStore {
     public private(set) var meters: [MeterConfig]
     public private(set) var providers: [MeterID: any UsageProvider]
     public private(set) var states: [MeterID: ProviderState] = [:]
     public let history: UsageHistoryStore
+    public let factory: ProviderFactory
     private var inFlight: Set<MeterID> = []
     public var isRefreshing: Bool { !inFlight.isEmpty }
 
@@ -22,10 +14,12 @@ public final class MeterStore {
 
     public init(meters: [MeterConfig],
                 providers: [MeterID: any UsageProvider],
-                history: UsageHistoryStore = UsageHistoryStore(fileURL: nil)) {
+                history: UsageHistoryStore = UsageHistoryStore(fileURL: nil),
+                factory: ProviderFactory = .default) {
         self.meters = meters
         self.providers = providers
         self.history = history
+        self.factory = factory
         hydrateFromHistory()
     }
 
@@ -33,111 +27,56 @@ public final class MeterStore {
                             configBaseDir: URL? = nil,
                             sandboxed: Bool = false,
                             history: UsageHistoryStore = UsageHistoryStore(fileURL: nil),
-                            home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+                            home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                            factory: ProviderFactory = .default) {
         let activeMeters = config.effectiveMeters
-        let built = Self.buildProviders(for: activeMeters, configBaseDir: configBaseDir, sandboxed: sandboxed, home: home)
-        self.init(meters: activeMeters, providers: built, history: history)
+        let built = Self.buildProviders(
+            for: activeMeters,
+            configBaseDir: configBaseDir,
+            sandboxed: sandboxed,
+            home: home,
+            thresholds: config.resolvedThresholds,
+            factory: factory
+        )
+        self.init(meters: activeMeters, providers: built, history: history, factory: factory)
     }
 
     public static func buildProviders(for meters: [MeterConfig],
                                       configBaseDir: URL? = nil,
                                       sandboxed: Bool = false,
                                       home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                      thresholds: Thresholds = .default,
                                       runner: any ProcessRunning = CoalescingProcessRunner(),
-                                      transport: any HTTPTransport = DefaultHTTPTransport()) -> [MeterID: any UsageProvider] {
-        var result: [MeterID: any UsageProvider] = [:]
-        for meter in meters {
-            result[meter.id] = buildProvider(
-                for: meter,
-                configBaseDir: configBaseDir,
-                sandboxed: sandboxed,
-                home: home,
-                runner: runner,
-                transport: transport
-            )
-        }
-        return result
+                                      transport: any HTTPTransport = DefaultHTTPTransport(),
+                                      factory: ProviderFactory = .default) -> [MeterID: any UsageProvider] {
+        let context = ProviderFactoryContext(
+            configBaseDir: configBaseDir,
+            sandboxed: sandboxed,
+            home: home,
+            thresholds: thresholds,
+            runner: runner,
+            transport: transport
+        )
+        return factory.makeProviders(for: meters, context: context)
     }
 
     public static func buildProvider(for meter: MeterConfig,
                                      configBaseDir: URL? = nil,
                                      sandboxed: Bool = false,
                                      home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                     thresholds: Thresholds = .default,
                                      runner: any ProcessRunning = CoalescingProcessRunner(),
-                                     transport: any HTTPTransport = DefaultHTTPTransport()) -> any UsageProvider {
-        let src = meter.source
-        let timeout = src.timeoutSeconds ?? 20
-        switch src.type {
-        case .claude:
-            return ClaudeProvider(
-                meterID: meter.id,
-                home: home,
-                credentialsPath: src.credentialsPath,
-                keychainService: src.keychainService,
-                sandboxed: sandboxed
-            )
-        case .codex:
-            return CodexProvider(
-                meterID: meter.id,
-                home: home,
-                authPath: src.authPath,
-                sessionsDir: src.sessionsDir,
-                sandboxed: sandboxed
-            )
-        case .file:
-            guard let rawPath = src.path?.trimmingCharacters(in: .whitespacesAndNewlines), !rawPath.isEmpty else {
-                return InvalidMeterProvider(meterID: meter.id, message: "Meter \"\(meter.id.rawValue)\" is missing source.path")
-            }
-            let expanded = PacerConfig.expandPath(rawPath, relativeTo: configBaseDir, home: home)
-            return FileProvider(
-                meterID: meter.id,
-                fileURL: URL(fileURLWithPath: expanded),
-                sourceLabel: src.sourceLabel ?? "file"
-            )
-        case .http:
-            guard let rawURL = src.url?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  let url = URL(string: rawURL),
-                  let scheme = url.scheme?.lowercased(),
-                  (scheme == "https" || scheme == "http"),
-                  url.host != nil else {
-                return InvalidMeterProvider(meterID: meter.id, message: "Meter \"\(meter.id.rawValue)\" has an invalid source.url")
-            }
-            return HTTPProvider(
-                meterID: meter.id,
-                url: url,
-                method: src.method ?? "GET",
-                headers: src.headers ?? [:],
-                body: src.body.map { Data($0.utf8) },
-                auth: src.auth,
-                extract: src.extract,
-                timeoutSeconds: timeout,
-                sourceLabel: src.sourceLabel ?? "http",
-                baseDir: configBaseDir,
-                home: home,
-                transport: transport
-            )
-        case .command:
-            return CommandProvider(
-                meterID: meter.id,
-                command: src.command ?? [],
-                timeoutSeconds: timeout,
-                sourceLabel: src.sourceLabel ?? "command",
-                runner: runner,
-                baseDir: configBaseDir,
-                home: home,
-                sandboxed: sandboxed
-            )
-        case .script:
-            return UserScriptProvider(
-                meterID: meter.id,
-                scriptName: src.script ?? "",
-                arguments: src.arguments ?? [],
-                timeoutSeconds: timeout,
-                sourceLabel: src.sourceLabel ?? "script"
-            )
-        case .demo:
-            return DemoProvider(meterID: meter.id, profile: src.profile ?? "onPace")
-        }
+                                     transport: any HTTPTransport = DefaultHTTPTransport(),
+                                     factory: ProviderFactory = .default) -> any UsageProvider {
+        let context = ProviderFactoryContext(
+            configBaseDir: configBaseDir,
+            sandboxed: sandboxed,
+            home: home,
+            thresholds: thresholds,
+            runner: runner,
+            transport: transport
+        )
+        return factory.makeProvider(for: meter, context: context)
     }
 
     public func apply(config: PacerConfig,
@@ -147,7 +86,14 @@ public final class MeterStore {
         let activeMeters = config.effectiveMeters
         let activeIDs = Set(activeMeters.map(\.id))
         meters = activeMeters
-        providers = Self.buildProviders(for: activeMeters, configBaseDir: configBaseDir, sandboxed: sandboxed, home: home)
+        providers = Self.buildProviders(
+            for: activeMeters,
+            configBaseDir: configBaseDir,
+            sandboxed: sandboxed,
+            home: home,
+            thresholds: config.resolvedThresholds,
+            factory: factory
+        )
         for existingID in Array(states.keys) where !activeIDs.contains(existingID) {
             states.removeValue(forKey: existingID)
         }

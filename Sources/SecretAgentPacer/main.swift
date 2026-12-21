@@ -291,7 +291,7 @@ if arguments.contains("--help") || arguments.contains("-h") {
         let baseDir = configURL.deletingLastPathComponent()
         let activeMeters = cfg.effectiveMeters
         let providers = await MainActor.run {
-            MeterStore.buildProviders(for: activeMeters, configBaseDir: baseDir, sandboxed: sandboxed)
+            MeterStore.buildProviders(for: activeMeters, configBaseDir: baseDir, sandboxed: sandboxed, thresholds: thresholds)
         }
         for meter in cfg.displayedAllMeters {
             if !cfg.isEnabled || (!cfg.isDemoMode && !meter.isEnabled) {

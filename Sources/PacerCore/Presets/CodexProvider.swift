@@ -1,8 +1,19 @@
 import Foundation
 
 /// Built-in ChatGPT / Codex CLI usage preset (Direct build).
-public struct CodexProvider: UsageProvider {
+public struct CodexProvider: UsageProvider, ConfigurableProvider {
+    public static let sourceType: MeterSourceType = .codex
     public let meterID: MeterID
+
+    public static func make(for meter: MeterConfig, context: ProviderFactoryContext) -> any UsageProvider {
+        CodexProvider(
+            meterID: meter.id,
+            home: context.home,
+            authPath: meter.source.authPath,
+            sessionsDir: meter.source.sessionsDir,
+            sandboxed: context.sandboxed
+        )
+    }
     private let home: URL
     private let authPath: String?
     private let sessionsDir: String?

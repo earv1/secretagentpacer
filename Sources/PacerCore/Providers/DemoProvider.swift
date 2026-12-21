@@ -2,9 +2,14 @@ import Foundation
 
 /// Built-in synthetic burn-down curves with 30-minute historical samples.
 /// Used for instant first-run onboarding and Apple App Review with zero credentials required.
-public struct DemoProvider: UsageProvider {
+public struct DemoProvider: UsageProvider, ConfigurableProvider {
+    public static let sourceType: MeterSourceType = .demo
     public let meterID: MeterID
     public let profile: String
+
+    public static func make(for meter: MeterConfig, context: ProviderFactoryContext) -> any UsageProvider {
+        DemoProvider(meterID: meter.id, profile: meter.source.profile ?? "onPace")
+    }
 
     public init(meterID: MeterID, profile: String = "onPace") {
         self.meterID = meterID

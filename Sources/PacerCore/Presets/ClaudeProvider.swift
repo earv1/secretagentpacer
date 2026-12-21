@@ -1,9 +1,20 @@
 import Foundation
 
 /// Built-in Claude Code OAuth usage preset (Direct build).
-public struct ClaudeProvider: UsageProvider {
+public struct ClaudeProvider: UsageProvider, ConfigurableProvider {
+    public static let sourceType: MeterSourceType = .claude
     public let meterID: MeterID
     public static let defaultKeychainService = "Claude Code-credentials"
+
+    public static func make(for meter: MeterConfig, context: ProviderFactoryContext) -> any UsageProvider {
+        ClaudeProvider(
+            meterID: meter.id,
+            home: context.home,
+            credentialsPath: meter.source.credentialsPath,
+            keychainService: meter.source.keychainService,
+            sandboxed: context.sandboxed
+        )
+    }
 
     private let home: URL
     private let credentialsPath: String?

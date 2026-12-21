@@ -2,8 +2,20 @@ import Foundation
 
 /// Runs a user-installed executable inside `~/Library/Application Scripts/<bundle-id>/`
 /// using Apple's App-Store-approved `NSUserUnixTask` API, and parses stdout as `PacerPayload`.
-public struct UserScriptProvider: UsageProvider {
+public struct UserScriptProvider: UsageProvider, ConfigurableProvider {
+    public static let sourceType: MeterSourceType = .script
     public let meterID: MeterID
+
+    public static func make(for meter: MeterConfig, context: ProviderFactoryContext) -> any UsageProvider {
+        let src = meter.source
+        return UserScriptProvider(
+            meterID: meter.id,
+            scriptName: src.script ?? "",
+            arguments: src.arguments ?? [],
+            timeoutSeconds: src.timeoutSeconds ?? 20,
+            sourceLabel: src.sourceLabel ?? "script"
+        )
+    }
     public let scriptName: String
     public let arguments: [String]
     public let timeoutSeconds: TimeInterval

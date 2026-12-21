@@ -113,4 +113,50 @@ final class PacerConfigTests: XCTestCase {
         XCTAssertEqual(loaded, cfg)
         XCTAssertEqual(loaded.effectiveMeters.map(\.id), [.codex])
     }
+
+    func testGrafanaConfigValidationAndSandboxCompatibility() throws {
+        let validJSON = """
+        {
+          "version": 1,
+          "enabled": true,
+          "demoMode": false,
+          "meters": [
+            {
+              "id": "codex",
+              "name": "Codex",
+              "source": {
+                "type": "grafana",
+                "url": "https://grafana.example.com",
+                "datasourceUid": "metrics-tsdb",
+                "table": "public.quota_snapshots",
+                "bucketPrefix": "codex-",
+                "lookbackDays": 8,
+                "auth": {
+                  "tokenFile": "~/.config/secretagentpacer/tokens/grafana"
+                }
+              }
+            }
+          ]
+        }
+        """
+        let valid = try PacerConfig.parse(data: Data(validJSON.utf8))
+        XCTAssertTrue(valid.validate(sandboxed: false).isEmpty)
+        XCTAssertTrue(valid.validate(sandboxed: true).isEmpty)
+
+        let invalid = PacerConfig(meters: [
+            MeterConfig(
+                id: "bad-grafana",
+                name: "Bad Grafana",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com",
+                    datasourceUid: "",
+                    table: "quota_snapshots; DROP TABLE users",
+                    lookbackDays: 99
+                )
+            ),
+        ])
+        let issues = invalid.validate(sandboxed: false)
+        XCTAssertEqual(issues.count, 4)
+    }
 }
