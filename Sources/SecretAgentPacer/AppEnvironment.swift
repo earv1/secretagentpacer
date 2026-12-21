@@ -13,33 +13,44 @@ enum AppEnvironment {
         return false
     }
 
+    private static var resolvedExecutableURL: URL? {
+        if let execURL = Bundle.main.executableURL?.resolvingSymlinksInPath(),
+           FileManager.default.isExecutableFile(atPath: execURL.path) {
+            return execURL
+        }
+        if let arg0 = CommandLine.arguments.first, arg0.contains("/") {
+            let resolved = URL(fileURLWithPath: arg0).resolvingSymlinksInPath()
+            if FileManager.default.isExecutableFile(atPath: resolved.path) {
+                return resolved
+            }
+        }
+        return nil
+    }
+
     static var appVersion: String {
         if let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
            !short.isEmpty {
             return short
         }
-        // When invoked via a symlink (e.g. /opt/homebrew/bin/pacer), Bundle.main points
-        // at the symlink directory instead of the .app bundle. Resolve the real binary path.
-        if let arg0 = CommandLine.arguments.first {
-            let resolved = URL(fileURLWithPath: arg0).resolvingSymlinksInPath()
-            let macOSDir = resolved.deletingLastPathComponent()
-            let contentsDir = macOSDir.deletingLastPathComponent()
-            let appBundle = contentsDir.deletingLastPathComponent()
+        // When invoked via a symlink (e.g. `pacer` via PATH -> /opt/homebrew/bin/pacer),
+        // Bundle.main points at the symlink directory instead of the .app bundle.
+        if let resolved = resolvedExecutableURL {
+            let appBundle = resolved
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
             if appBundle.pathExtension == "app",
                let short = Bundle(url: appBundle)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                !short.isEmpty {
                 return short
             }
         }
-        return "0.1.2"
+        return "0.1.3"
     }
 
     static var executablePath: String {
-        if let arg0 = CommandLine.arguments.first {
-            let resolved = URL(fileURLWithPath: arg0).resolvingSymlinksInPath().path
-            if FileManager.default.isExecutableFile(atPath: resolved) {
-                return resolved
-            }
+        if let resolved = resolvedExecutableURL {
+            return resolved.path
         }
         return Bundle.main.executablePath ?? "/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer"
     }
