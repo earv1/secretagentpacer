@@ -1,0 +1,41 @@
+# Agent Setup Prompt
+
+Paste this prompt into **Claude Code**, **Codex**, **pi**, or any coding agent (or click **Copy Agent Setup Prompt** directly from SecretAgentPacer's menu bar):
+
+---
+
+Help me configure **SecretAgentPacer** (a macOS menu bar burn-down pace tracker) to monitor my AI coding quotas, API budgets, or custom resetting limits.
+
+## Environment
+- Direct build config: `~/.config/secretagentpacer/config.json`
+- Mac App Store (Sandboxed) config: click **Copy Agent Setup Prompt** inside the app to get your exact container path and Application Scripts directory.
+- CLI binary (Direct build): `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (`--validate-config`, `--dump`, `--schema`)
+
+## Security Rule (Strictly Enforced)
+**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` files referenced by `auth.tokenFile`, in macOS Keychain (`auth.keychainAccount`), or read them inside a local collector script.
+
+## Universal `PacerPayload` JSON Contract
+Any `file`, `command`, `script`, or direct `http` meter only needs to output:
+```json
+{
+  "usedPercent": 42.5,
+  "windowSeconds": 604800,
+  "resetsAt": "2026-12-28T00:00:00Z",
+  "detail": "Pro Weekly",
+  "source": "my-collector",
+  "others": [
+    { "label": "5h", "usedPercent": 18.0, "resetsAt": "2026-12-21T15:00:00Z" }
+  ],
+  "history": [
+    { "timestamp": "2026-12-20T00:00:00Z", "usedPercent": 22.0 },
+    { "timestamp": "2026-12-21T10:30:00Z", "usedPercent": 42.5 }
+  ]
+}
+```
+You may supply `usedPercent`, OR `remainingPercent`, OR `used` + `limit`.
+
+## Steps to Perform
+1. Inspect what AI tools, quota APIs, billing endpoints, or local credentials I have available on this Mac (ask me if you need to know which providers/budgets I want to track).
+2. Write or update my SecretAgentPacer `config.json` with `"version": 1`, `"enabled": true`, `"demoMode": false`, and one meter entry per quota.
+3. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
+4. Validate with `--validate-config` and verify live readings with `--dump` (or test collector scripts directly in sandbox mode).

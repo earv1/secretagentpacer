@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build Direct app bundle
+        run: ./scripts/build-app.sh --mode direct
+
+      - name: Build App Store (sandboxed) app bundle
+        run: ./scripts/build-app.sh --mode appstore
+
+      - name: Smoke-test CLI flags
+        run: |
+          BIN="build/direct/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer"
+          "$BIN" --version
+          "$BIN" --schema | python3 -m json.tool > /dev/null
+          "$BIN" --validate-config --config packaging/examples/direct-claude-codex.json
+          "$BIN" --validate-config --config packaging/examples/universal-http-file-command.json
+          "$BIN" --sandbox-sim --validate-config --config packaging/examples/sandbox-appstore.json
+          "$BIN" --render-preview /tmp/ci-preview
+          test -s /tmp/ci-preview/preview-dark.png
+          test -s /tmp/ci-preview/preview-light.png

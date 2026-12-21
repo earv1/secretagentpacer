@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "enabled": true,
+  "demoMode": false,
+  "refreshIntervalSeconds": 300,
+  "meters": [
+    {
+      "id": "api-budget",
+      "name": "API Budget",
+      "enabled": true,
+      "source": {
+        "type": "http",
+        "url": "https://example.com/api/v1/quota",
+        "auth": {
+          "keychainAccount": "my-api-budget"
+        }
+      }
+    },
+    {
+      "id": "local-feed",
+      "name": "Local Feed",
+      "enabled": true,
+      "source": {
+        "type": "file",
+        "path": "feeds/quota.json"
+      }
+    },
+    {
+      "id": "user-script",
+      "name": "Custom Script",
+      "enabled": true,
+      "source": {
+        "type": "script",
+        "script": "my-quota.sh"
+      }
+    }
+  ]
+}

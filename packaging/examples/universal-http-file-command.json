@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "enabled": true,
+  "demoMode": false,
+  "refreshIntervalSeconds": 300,
+  "meters": [
+    {
+      "id": "openrouter",
+      "name": "OpenRouter Monthly",
+      "enabled": true,
+      "source": {
+        "type": "http",
+        "url": "https://openrouter.ai/api/v1/auth/key",
+        "auth": {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "tokenFile": "~/.config/secretagentpacer/tokens/openrouter"
+        },
+        "extract": {
+          "used": "data.usage",
+          "limit": "data.limit",
+          "fixedWindowSeconds": 2592000
+        }
+      }
+    },
+    {
+      "id": "team-feed",
+      "name": "Team Quota Feed",
+      "enabled": true,
+      "source": {
+        "type": "file",
+        "path": "~/.config/secretagentpacer/feeds/team-quota.json"
+      }
+    },
+    {
+      "id": "custom-cli",
+      "name": "Custom Collector",
+      "enabled": true,
+      "source": {
+        "type": "command",
+        "command": ["~/.config/secretagentpacer/scripts/sample-collector.sh"]
+      }
+    }
+  ]
+}

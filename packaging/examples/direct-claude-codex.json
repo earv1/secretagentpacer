@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "enabled": true,
+  "demoMode": false,
+  "refreshIntervalSeconds": 300,
+  "thresholds": {
+    "amberProjected": 60,
+    "redProjected": 100,
+    "redUsed": 90,
+    "staleAfterSeconds": 1800,
+    "minElapsedFraction": 0.05
+  },
+  "meters": [
+    {
+      "id": "claude",
+      "name": "Claude",
+      "enabled": true,
+      "source": {
+        "type": "claude"
+      }
+    },
+    {
+      "id": "codex",
+      "name": "ChatGPT (Codex)",
+      "enabled": true,
+      "source": {
+        "type": "codex"
+      }
+    }
+  ]
+}

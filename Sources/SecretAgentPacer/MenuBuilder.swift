@@ -1,0 +1,157 @@
+import AppKit
+import PacerCore
+
+enum MenuBuilder {
+    private static func info(_ s: String, color: NSColor? = nil) -> NSMenuItem {
+        let item = NSMenuItem(title: s, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        if let color {
+            item.attributedTitle = NSAttributedString(string: s, attributes: [.foregroundColor: color])
+        }
+        return item
+    }
+
+    private static func wrapped(_ s: String, width: Int) -> [String] {
+        var lines: [String] = []
+        var current = ""
+        for word in s.split(separator: " ") {
+            let candidate = current.isEmpty ? String(word) : current + " " + word
+            if candidate.count > width, !current.isEmpty {
+                lines.append(current)
+                current = String(word)
+            } else {
+                current = candidate
+            }
+        }
+        if !current.isEmpty { lines.append(current) }
+        return lines
+    }
+
+    @MainActor
+    static func populate(_ menu: NSMenu,
+                         states: [MeterID: ProviderState],
+                         samples: [MeterID: [UsageSample]] = [:],
+                         config: PacerConfig,
+                         configError: String?,
+                         statusBanner: String?,
+                         sandboxed: Bool,
+                         now: Date,
+                         thresholds: Thresholds,
+                         target: AnyObject) {
+        menu.removeAllItems()
+
+        if let statusBanner {
+            menu.addItem(info(statusBanner, color: .systemGreen))
+            menu.addItem(.separator())
+        }
+
+        if let configError {
+            for line in wrapped("Config error: \(configError)", width: 76) {
+                menu.addItem(info(line, color: .systemRed))
+            }
+            menu.addItem(.separator())
+        }
+
+        if config.isDemoMode && config.isEnabled {
+            menu.addItem(info("Demo Mode — copy the Agent Setup Prompt below to connect your real quotas"))
+            menu.addItem(.separator())
+        }
+
+        let active = config.effectiveMeters
+        if active.isEmpty {
+            let msg = config.isEnabled
+                ? "No meters enabled — copy the Agent Setup Prompt or enable Demo Mode"
+                : "Widget disabled in config"
+            menu.addItem(info(msg))
+            menu.addItem(.separator())
+        }
+
+        for meter in active {
+            let item = NSMenuItem()
+            item.view = UsageCardView(
+                title: meter.name,
+                state: states[meter.id],
+                samples: samples[meter.id] ?? [],
+                now: now,
+                thresholds: thresholds
+            )
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
+
+        let refresh = NSMenuItem(title: "Refresh now", action: #selector(StatusController.refreshNow), keyEquivalent: "r")
+        refresh.target = target
+        refresh.isEnabled = !active.isEmpty
+        menu.addItem(refresh)
+
+        let copyPrompt = NSMenuItem(
+            title: "Copy Agent Setup Prompt",
+            action: #selector(StatusController.copyAgentSetupPrompt),
+            keyEquivalent: "p"
+        )
+        copyPrompt.target = target
+        copyPrompt.isEnabled = true
+        menu.addItem(copyPrompt)
+
+        let metersItem = NSMenuItem(title: "Meters", action: nil, keyEquivalent: "")
+        metersItem.isEnabled = true
+        let metersMenu = NSMenu(title: "Meters")
+        metersMenu.autoenablesItems = false
+
+        let widgetItem = NSMenuItem(title: "Widget Enabled", action: #selector(StatusController.toggleWidgetEnabled), keyEquivalent: "")
+        widgetItem.target = target
+        widgetItem.isEnabled = true
+        widgetItem.state = config.isEnabled ? .on : .off
+        metersMenu.addItem(widgetItem)
+
+        let demoItem = NSMenuItem(title: "Demo Mode", action: #selector(StatusController.toggleDemoMode), keyEquivalent: "")
+        demoItem.target = target
+        demoItem.isEnabled = true
+        demoItem.state = config.isDemoMode ? .on : .off
+        metersMenu.addItem(demoItem)
+
+        if !config.meters.isEmpty {
+            metersMenu.addItem(.separator())
+            for meter in config.meters {
+                let item = NSMenuItem(title: meter.name, action: #selector(StatusController.toggleMeter(_:)), keyEquivalent: "")
+                item.target = target
+                item.isEnabled = !config.isDemoMode
+                item.representedObject = meter.id.rawValue
+                item.state = meter.isEnabled ? .on : .off
+                metersMenu.addItem(item)
+            }
+        }
+        metersItem.submenu = metersMenu
+        menu.addItem(metersItem)
+
+        let openConfig = NSMenuItem(title: "Open Config…", action: #selector(StatusController.openConfig), keyEquivalent: "")
+        openConfig.target = target
+        openConfig.isEnabled = true
+        menu.addItem(openConfig)
+
+        if sandboxed {
+            let chooseFolder = NSMenuItem(title: "Choose Config Folder…", action: #selector(StatusController.chooseConfigFolder), keyEquivalent: "")
+            chooseFolder.target = target
+            chooseFolder.isEnabled = true
+            menu.addItem(chooseFolder)
+
+            let openScripts = NSMenuItem(title: "Open Scripts Folder…", action: #selector(StatusController.openScriptsFolder), keyEquivalent: "")
+            openScripts.target = target
+            openScripts.isEnabled = true
+            menu.addItem(openScripts)
+        }
+
+        let login = NSMenuItem(title: "Launch at login", action: #selector(StatusController.toggleLogin), keyEquivalent: "")
+        login.target = target
+        login.isEnabled = true
+        login.state = LoginItem.isEnabled ? .on : .off
+        menu.addItem(login)
+
+        menu.addItem(.separator())
+
+        let quit = NSMenuItem(title: "Quit SecretAgentPacer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        quit.isEnabled = true
+        menu.addItem(quit)
+    }
+}

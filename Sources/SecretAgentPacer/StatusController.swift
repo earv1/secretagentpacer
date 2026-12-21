@@ -1,0 +1,367 @@
+import AppKit
+import Darwin
+import Foundation
+import PacerCore
+
+@MainActor
+final class StatusController: NSObject, NSMenuDelegate {
+    private let sandboxed: Bool
+    private let sandboxFolder: SandboxFolderAccess?
+    private var configURL: URL
+    private var config: PacerConfig
+    private var configError: String?
+    private var statusBanner: String?
+    private var bannerClearTask: Task<Void, Never>?
+    private var lastRefreshInterval: TimeInterval
+
+    private let item: NSStatusItem
+    private let store: MeterStore
+    private let menu = NSMenu()
+    private var timer: Timer?
+
+    private var dirWatcher: DispatchSourceFileSystemObject?
+    private var fileWatcher: DispatchSourceFileSystemObject?
+    private var reloadDebounceTask: Task<Void, Never>?
+
+    init(configURL explicitConfigURL: URL? = nil, sandboxed: Bool = AppEnvironment.isSandboxed) {
+        self.sandboxed = sandboxed
+        let folderAccess = sandboxed ? SandboxFolderAccess() : nil
+        self.sandboxFolder = folderAccess
+
+        let resolvedURL = explicitConfigURL
+            ?? folderAccess?.configURL
+            ?? PacerConfig.defaultURL(sandboxed: sandboxed)
+        self.configURL = resolvedURL
+
+        let initialConfig: PacerConfig
+        let initialError: String?
+        do {
+            let loaded = try PacerConfig.load(from: resolvedURL, sandboxed: sandboxed)
+            let issues = loaded.validate(sandboxed: sandboxed)
+            initialConfig = loaded
+            initialError = issues.isEmpty ? nil : issues.joined(separator: "; ")
+        } catch {
+            initialConfig = PacerConfig.defaultConfig(sandboxed: sandboxed)
+            initialError = error.localizedDescription
+        }
+
+        self.config = initialConfig
+        self.configError = initialError
+        self.lastRefreshInterval = initialConfig.resolvedThresholds.refreshInterval
+        self.store = MeterStore(
+            config: initialConfig,
+            configBaseDir: resolvedURL.deletingLastPathComponent(),
+            sandboxed: sandboxed,
+            history: UsageHistoryStore(fileURL: UsageHistoryStore.defaultURL())
+        )
+        self.item = NSStatusBar.system.statusItem(
+            withLength: BarRenderer.statusItemLength(barCount: initialConfig.effectiveMeters.count)
+        )
+        super.init()
+
+        item.button?.imagePosition = .imageOnly
+        item.button?.setAccessibilityLabel("SecretAgentPacer")
+        menu.delegate = self
+        menu.autoenablesItems = false
+        item.menu = menu
+
+        updateStatusItem()
+        startTimer()
+        startWatchingIfNeeded()
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+        Task { await refresh() }
+    }
+
+    deinit {
+        timer?.invalidate()
+        reloadDebounceTask?.cancel()
+        bannerClearTask?.cancel()
+        dirWatcher?.cancel()
+        fileWatcher?.cancel()
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: lastRefreshInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+    }
+
+    private func showTransientBanner(_ message: String) {
+        statusBanner = message
+        bannerClearTask?.cancel()
+        bannerClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.statusBanner = nil
+        }
+    }
+
+    @discardableResult
+    private func reloadConfig() -> (previousActiveIDs: Set<MeterID>, changed: Bool) {
+        let previousConfig = config
+        let previousActiveIDs = Set(config.effectiveMeters.map(\.id))
+        if dirWatcher == nil {
+            startWatchingIfNeeded()
+        }
+        do {
+            let loaded = try PacerConfig.load(from: configURL, sandboxed: sandboxed)
+            let issues = loaded.validate(sandboxed: sandboxed)
+            configError = issues.isEmpty ? nil : issues.joined(separator: "; ")
+            let changed = loaded != previousConfig
+            config = loaded
+            store.apply(
+                config: config,
+                configBaseDir: configURL.deletingLastPathComponent(),
+                sandboxed: sandboxed
+            )
+            let newInterval = config.resolvedThresholds.refreshInterval
+            if newInterval != lastRefreshInterval {
+                lastRefreshInterval = newInterval
+                startTimer()
+            }
+            return (previousActiveIDs, changed)
+        } catch {
+            configError = error.localizedDescription
+            return (previousActiveIDs, false)
+        }
+    }
+
+    private func stopWatchers() {
+        dirWatcher?.cancel()
+        dirWatcher = nil
+        fileWatcher?.cancel()
+        fileWatcher = nil
+    }
+
+    private func startWatchingIfNeeded() {
+        let dirURL = configURL.deletingLastPathComponent()
+        if dirWatcher == nil {
+            let dirFD = open(dirURL.path, O_EVTONLY)
+            if dirFD >= 0 {
+                let source = DispatchSource.makeFileSystemObjectSource(
+                    fileDescriptor: dirFD,
+                    eventMask: [.write, .rename, .delete, .extend, .attrib],
+                    queue: .main
+                )
+                source.setEventHandler { [weak self] in
+                    Task { @MainActor in
+                        self?.scheduleConfigReload()
+                    }
+                }
+                source.setCancelHandler {
+                    close(dirFD)
+                }
+                dirWatcher = source
+                source.resume()
+            }
+        }
+        reattachFileWatcher()
+    }
+
+    private func reattachFileWatcher() {
+        fileWatcher?.cancel()
+        fileWatcher = nil
+
+        let fileFD = open(configURL.path, O_EVTONLY)
+        guard fileFD >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fileFD,
+            eventMask: [.write, .rename, .delete, .extend, .attrib],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            Task { @MainActor in
+                self?.scheduleConfigReload()
+            }
+        }
+        source.setCancelHandler {
+            close(fileFD)
+        }
+        fileWatcher = source
+        source.resume()
+    }
+
+    private func scheduleConfigReload() {
+        reloadDebounceTask?.cancel()
+        reloadDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.handleWatchedConfigChange()
+        }
+    }
+
+    private func handleWatchedConfigChange() {
+        reattachFileWatcher()
+        let (previousActiveIDs, _) = reloadConfig()
+        updateStatusItem()
+        let currentActiveIDs = Set(config.effectiveMeters.map(\.id))
+        let newlyEnabled = currentActiveIDs.subtracting(previousActiveIDs)
+        if !newlyEnabled.isEmpty && config.isEnabled {
+            Task {
+                await store.refresh(meterIDs: newlyEnabled, force: true)
+                updateStatusItem()
+            }
+        }
+    }
+
+    func refresh(force: Bool = false) async {
+        reloadConfig()
+        await store.refreshAll(force: force)
+        render()
+    }
+
+    func render() {
+        reloadConfig()
+        updateStatusItem()
+    }
+
+    private func updateStatusItem() {
+        let t = config.resolvedThresholds
+        let now = Date()
+        let active = config.effectiveMeters
+        let bars = active.map { meter -> BarRenderer.Bar in
+            let st = store.states[meter.id]
+            return .init(
+                fill: st?.snapshot.map { $0.usedPercent / 100 },
+                level: PaceCalculator.level(for: st, now: now, thresholds: t)
+            )
+        }
+        item.length = BarRenderer.statusItemLength(barCount: bars.count)
+        item.button?.image = BarRenderer.image(bars)
+        if active.isEmpty {
+            item.button?.toolTip = config.isEnabled
+                ? "SecretAgentPacer: no meters enabled"
+                : "SecretAgentPacer: widget disabled"
+        } else {
+            item.button?.toolTip = active.map { meter in
+                "\(meter.name): \(store.states[meter.id]?.snapshot.map { Format.percent($0.usedPercent) } ?? "—")"
+            }.joined(separator: " · ")
+        }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        render()
+        MenuBuilder.populate(
+            menu,
+            states: store.states,
+            samples: store.allSamples(),
+            config: config,
+            configError: configError,
+            statusBanner: statusBanner,
+            sandboxed: sandboxed,
+            now: Date(),
+            thresholds: config.resolvedThresholds,
+            target: self
+        )
+    }
+
+    @objc func refreshNow() { Task { await refresh(force: true) } }
+    @objc func toggleLogin() { LoginItem.toggle() }
+
+    @objc func copyAgentSetupPrompt() {
+        let scriptsPath = UserScriptProvider.defaultScriptsDirectory()?.path
+        let prompt = AgentPrompt.render(
+            sandboxed: sandboxed,
+            configPath: configURL.path,
+            scriptsDirPath: scriptsPath,
+            appBinaryPath: AppEnvironment.executablePath
+        )
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(prompt, forType: .string)
+        showTransientBanner("Copied Agent Setup Prompt — paste into Claude Code, Codex, or pi")
+    }
+
+    @objc func toggleMeter(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        let id = MeterID(rawValue: raw)
+        guard let current = config.meters.first(where: { $0.id == id }) else { return }
+        let willEnable = !current.isEnabled
+        let updated = config.withMeterEnabled(willEnable, id: id)
+        saveAndApply(updated, refreshIDs: willEnable && updated.isEnabled ? [id] : [])
+    }
+
+    @objc func toggleDemoMode() {
+        let willEnable = !config.isDemoMode
+        let updated = config.withDemoMode(willEnable)
+        saveAndApply(updated, refreshAll: updated.isEnabled)
+    }
+
+    @objc func toggleWidgetEnabled() {
+        let willEnable = !config.isEnabled
+        let updated = config.withWidgetEnabled(willEnable)
+        saveAndApply(updated, refreshAll: willEnable)
+    }
+
+    private func saveAndApply(_ updated: PacerConfig, refreshIDs: Set<MeterID> = [], refreshAll: Bool = false) {
+        do {
+            try updated.save(to: configURL)
+            config = updated
+            let issues = updated.validate(sandboxed: sandboxed)
+            configError = issues.isEmpty ? nil : issues.joined(separator: "; ")
+            startWatchingIfNeeded()
+            store.apply(
+                config: config,
+                configBaseDir: configURL.deletingLastPathComponent(),
+                sandboxed: sandboxed
+            )
+            updateStatusItem()
+            if refreshAll {
+                Task {
+                    await store.refreshAll(force: true)
+                    updateStatusItem()
+                }
+            } else if !refreshIDs.isEmpty {
+                Task {
+                    await store.refresh(meterIDs: refreshIDs, force: true)
+                    updateStatusItem()
+                }
+            }
+        } catch {
+            configError = error.localizedDescription
+            updateStatusItem()
+        }
+    }
+
+    @objc func openConfig() {
+        if !FileManager.default.fileExists(atPath: configURL.path) {
+            do {
+                try config.save(to: configURL)
+                configError = nil
+                startWatchingIfNeeded()
+            } catch {
+                configError = error.localizedDescription
+                updateStatusItem()
+                return
+            }
+        }
+        NSWorkspace.shared.open(configURL)
+    }
+
+    @objc func chooseConfigFolder() {
+        guard let selected = sandboxFolder?.chooseFolder() else { return }
+        stopWatchers()
+        configURL = selected.appendingPathComponent("config.json")
+        if !FileManager.default.fileExists(atPath: configURL.path) {
+            try? config.save(to: configURL)
+        }
+        startWatchingIfNeeded()
+        Task { await refresh(force: true) }
+    }
+
+    @objc func openScriptsFolder() {
+        let dir = UserScriptProvider.defaultScriptsDirectory()
+            ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Scripts/com.earv1.SecretAgentPacer", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+    }
+}

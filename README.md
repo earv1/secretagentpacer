@@ -1,0 +1,95 @@
+# SecretAgentPacer
+
+A free, open-source macOS menu bar app that turns any resetting AI coding quota, API budget, or rate limit into a crisp **break-even burn-down pace graph**.
+
+Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer** is a universal JSON-driven pacing engine with a built-in **Agent Setup Prompt** — click **Copy Agent Setup Prompt** in the menu bar, paste it into Claude Code, Codex, or `pi`, and let your coding agent wire up your meters automatically.
+
+![SecretAgentPacer Dark Mode Preview](docs/preview-dark.png)
+
+## Highlights
+
+- **Break-even burn-down graphs**: See 100% -> 0% remaining quota against the dashed even-pace diagonal, actual 30-minute measurement dots, least-squares average burn trend line, and projected remaining quota (stopping cleanly once depleted or window ends).
+- **Menu bar micro-bars**: Color-coded vertical bars in the macOS menu bar (`green` comfortable, `amber` on pace up to 100% projected, `red` projected > 100% or used >= 90%, `grey` stale/error).
+- **Universal JSON connectors**:
+  - `http` — Poll any HTTP/HTTPS JSON endpoint with optional JSONPath `extract` mapping and parallel history arrays.
+  - `file` — Read any local `PacerPayload` JSON file written by cron/launchd/background jobs.
+  - `command` — Run any local CLI or script (Direct build) that prints a `PacerPayload` JSON object.
+  - `script` — Run user-installed executable scripts via `NSUserUnixTask` inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` (works inside the Mac App Store sandbox!).
+  - `claude` & `codex` — Built-in presets for Claude Code and ChatGPT/Codex (Direct build).
+  - `demo` — Built-in 30-minute burn-down curves for instant preview and zero-credential onboarding.
+- **Zero-secrets config guard**: Raw API keys, Bearer tokens, cookies, and JWTs inside `config.json` are **strictly rejected**. Always reference `chmod 600` token files (`auth.tokenFile`), macOS Keychain (`auth.keychainAccount`), or environment variables (`auth.env`).
+- **Cached graphs on error**: If an upstream endpoint times out or returns an error, SecretAgentPacer keeps displaying your last known burn-down curve alongside the error message instead of blanking out.
+- **Live config reload**: Edits to `config.json` reload automatically with zero restart.
+
+## Quick Start
+
+### Phase 1: Direct Build / Homebrew (Recommended for Full CLI & Built-in Presets)
+
+Build from source (requires macOS 14+ and Xcode 15+):
+
+```bash
+git clone https://github.com/earv1/secretagentpacer.git
+cd secretagentpacer
+./scripts/build-app.sh --mode direct
+cp -R build/direct/SecretAgentPacer.app /Applications/
+open /Applications/SecretAgentPacer.app
+```
+
+Or build a distributable `.dmg`:
+
+```bash
+VERSION=0.1.0 ./scripts/package-dmg.sh
+```
+
+A Homebrew Cask template is included at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).
+
+### Configure with Your Coding Agent (30 seconds)
+
+1. Click the SecretAgentPacer bars in your menu bar.
+2. Click **Copy Agent Setup Prompt** (`⌘P`) — or copy [`docs/SETUP_PROMPT.md`](docs/SETUP_PROMPT.md).
+3. Paste it into Claude Code, Codex, or `pi`. Your agent will inspect your local tools/APIs, write `~/.config/secretagentpacer/config.json`, validate it with `--validate-config`, and verify live fetches with `--dump`.
+
+## CLI Utilities
+
+The app binary also acts as a self-contained CLI:
+
+```bash
+APP="/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer"
+
+"$APP" --init-config            # Create starter ~/.config/secretagentpacer/config.json
+"$APP" --validate-config        # Validate JSON schema + zero-secrets policy
+"$APP" --dump                   # Fetch all enabled meters once and print pace/projection
+"$APP" --schema                 # Print JSON Schema (Draft 2020-12) for config & PacerPayload
+"$APP" --agent-prompt           # Print the Agent Setup Prompt
+"$APP" --render-preview ./out   # Render dark & light menu preview PNGs
+```
+
+## Minimal Universal JSON Payload (`PacerPayload`)
+
+Any `file`, `command`, `script`, or direct `http` meter only needs to return:
+
+```json
+{
+  "usedPercent": 42.5,
+  "windowSeconds": 604800,
+  "resetsAt": "2026-12-28T00:00:00Z",
+  "detail": "Pro Weekly",
+  "others": [
+    { "label": "5h", "usedPercent": 18.0, "resetsAt": "2026-12-21T15:00:00Z" }
+  ]
+}
+```
+
+See [`docs/CONNECTORS.md`](docs/CONNECTORS.md) for all connector options, JSONPath extraction, history arrays, and examples.
+
+## Phase 2: Mac App Store (Sandboxed) Build
+
+SecretAgentPacer also supports a fully App-Store-compliant sandboxed build (`AppStore.entitlements`):
+- Launches in **Demo Mode** on first run (instant burn-down graphs with zero credentials required).
+- Supports `http` (with macOS Keychain or user-selected token files), `file` (via security-scoped folder bookmark), and `script` (via Apple's `NSUserUnixTask` in `~/Library/Application Scripts/com.earv1.SecretAgentPacer/`).
+
+See [`docs/APP_STORE.md`](docs/APP_STORE.md) for build and App Store submission details.
+
+## License
+
+MIT License — Copyright © 2026 `earv1`. See [`LICENSE`](LICENSE).
