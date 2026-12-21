@@ -18,7 +18,7 @@ cask "secretagentpacer" do
   binary "#{appdir}/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer", target: "pacer"
 
   zap trash: [
-    "~/Library/Application Support/SecretAgentPacer",
     "~/.config/secretagentpacer",
+    "~/Library/Application Support/SecretAgentPacer",
   ]
 end
