@@ -38,10 +38,16 @@ final class OnboardingGuidanceTests: XCTestCase {
         let direct = try XCTUnwrap(OnboardingGuidance.make(for: .noMetersConfigured, sandboxed: false))
         let sandboxed = try XCTUnwrap(OnboardingGuidance.make(for: .noMetersConfigured, sandboxed: true))
         XCTAssertEqual(direct.steps.count, 3)
+        XCTAssertEqual(sandboxed.steps.count, 3)
         XCTAssertEqual(direct.primaryActionLabel, "Copy Agent Setup Prompt")
         XCTAssertEqual(direct.menuBarLabel, "Setup")
+        XCTAssertTrue(direct.steps[0].contains("Copy Agent Setup Prompt"))
+        XCTAssertTrue(direct.steps[1].contains("Create Sample File Meter"))
         XCTAssertTrue(direct.steps[1].contains("open config.json"))
+        XCTAssertTrue(sandboxed.steps[1].contains("Create Sample File Meter"))
         XCTAssertTrue(sandboxed.steps[1].contains("choose a config folder"))
+        XCTAssertTrue(direct.steps[2].contains("Try Demo Mode"))
+        XCTAssertTrue(sandboxed.steps[2].contains("Try Demo Mode"))
         XCTAssertNotEqual(direct.steps, sandboxed.steps)
     }
 
@@ -51,14 +57,22 @@ final class OnboardingGuidanceTests: XCTestCase {
         XCTAssertEqual(one.subtitle, "1 meter is configured but switched off.")
         XCTAssertEqual(many.subtitle, "3 meters are configured but switched off.")
         XCTAssertTrue(one.steps[0].contains("enable"))
+        XCTAssertTrue(one.steps[1].contains("Copy Agent Setup Prompt"))
     }
 
-    func testDemoModeCopy() throws {
+    func testDemoModeCopyHighlightsAgentPromptAndExit() throws {
         let direct = try XCTUnwrap(OnboardingGuidance.make(for: .demoMode, sandboxed: false))
         let sandboxed = try XCTUnwrap(OnboardingGuidance.make(for: .demoMode, sandboxed: true))
         XCTAssertEqual(direct.title, "Demo Mode — sample data shown")
+        XCTAssertEqual(sandboxed.title, "Demo Mode — sample data shown")
+        XCTAssertEqual(direct.primaryActionLabel, "Copy Agent Setup Prompt")
         XCTAssertEqual(direct.menuBarLabel, "Demo")
-        XCTAssertTrue(direct.steps.contains { $0.contains("open config.json") })
-        XCTAssertFalse(sandboxed.steps.contains { $0.contains("config.json") })
+        XCTAssertTrue(direct.steps.contains { $0.contains("Copy Agent Setup Prompt") })
+        XCTAssertTrue(sandboxed.steps.contains { $0.contains("Copy Agent Setup Prompt") })
+        XCTAssertTrue(direct.steps.contains { $0.contains("Exit Demo Mode") })
+        XCTAssertTrue(sandboxed.steps.contains { $0.contains("Exit Demo Mode") })
+        XCTAssertTrue(direct.steps.contains { $0.contains("Open Config File") })
+        XCTAssertTrue(sandboxed.steps.contains { $0.contains("Choose Config Folder") })
+        XCTAssertNotEqual(direct.steps, sandboxed.steps)
     }
 }

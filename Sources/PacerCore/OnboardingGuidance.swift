@@ -36,11 +36,11 @@ public struct OnboardingGuidance: Equatable, Sendable {
     public var menuBarLabel: String
 
     public static func make(for state: OnboardingState, sandboxed: Bool) -> OnboardingGuidance? {
-        let copyStep = "Copy the Agent Setup Prompt and paste it into Claude Code, Codex, or your coding agent."
-        let editStep = sandboxed
-            ? "Or choose a config folder and edit config.json yourself."
-            : "Or open config.json and add your meters yourself."
-        let finishStep = "Your meters appear here within seconds."
+        let promptChoice = "Copy Agent Setup Prompt — paste into your AI coding agent to connect real meters automatically."
+        let sampleFileChoice = sandboxed
+            ? "Create Sample File Meter (or choose a config folder) — creates an editable local JSON feed, no coding agent needed."
+            : "Create Sample File Meter (or open config.json) — creates an editable local JSON feed, no coding agent needed."
+        let demoChoice = "Try Demo Mode — preview sample burn-down pace graphs immediately."
 
         switch state {
         case .configured:
@@ -49,8 +49,8 @@ public struct OnboardingGuidance: Equatable, Sendable {
             return OnboardingGuidance(
                 state: state,
                 title: "Set up your first meter",
-                subtitle: "No accounts are connected yet. Three quick steps:",
-                steps: [copyStep, editStep, finishStep],
+                subtitle: "No accounts are connected yet. Pick a way to start:",
+                steps: [promptChoice, sampleFileChoice, demoChoice],
                 primaryActionLabel: "Copy Agent Setup Prompt",
                 menuBarLabel: "Setup")
         case .allMetersDisabled(let count):
@@ -61,8 +61,8 @@ public struct OnboardingGuidance: Equatable, Sendable {
                 subtitle: "\(count) \(noun) configured but switched off.",
                 steps: [
                     "Open Meters below and tick one to enable it.",
-                    copyStep,
-                    editStep,
+                    promptChoice,
+                    sampleFileChoice,
                 ],
                 primaryActionLabel: "Copy Agent Setup Prompt",
                 menuBarLabel: "Setup")
@@ -70,12 +70,13 @@ public struct OnboardingGuidance: Equatable, Sendable {
             return OnboardingGuidance(
                 state: state,
                 title: "Demo Mode — sample data shown",
-                subtitle: "Connect your real accounts to replace these samples.",
+                subtitle: "Sample burn-down graphs are shown below. Ready to connect your real accounts?",
                 steps: [
-                    copyStep,
+                    "Click Copy Agent Setup Prompt right below and paste it into your AI coding agent to connect your real accounts.",
                     sandboxed
-                        ? "Then turn off Demo Mode under Meters."
-                        : "Or open config.json, then turn off Demo Mode under Meters.",
+                        ? "Or click Create Sample File Meter / Choose Config Folder… to track your own JSON feed."
+                        : "Or click Create Sample File Meter / Open Config File… to add meters yourself.",
+                    "Click Exit Demo Mode below anytime to switch back to your own meters.",
                 ],
                 primaryActionLabel: "Copy Agent Setup Prompt",
                 menuBarLabel: "Demo")

@@ -36,7 +36,7 @@ Uses `Sources/SecretAgentPacer/Entitlements/AppStore.entitlements`:
 - `com.apple.security.files.bookmarks.app-scope = true`
 
 ### Sandbox Capabilities
-- **Instant Demo Mode**: Starts with `"demoMode": true` on first launch so users and Apple App Review immediately see working burn-down graphs with zero login or credentials required.
+- **Guided First Launch (Onboard, Sample File, or Demo)**: Starts in Onboarding (`"demoMode": false`) with a `"Setup"` menu bar pill and one-click options to **Copy Agent Setup Prompt**, **Create Sample File Meter** (writes & opens a live local `feeds/sample-meter.json` file), or **Try Demo Mode** (three sample burn-down graphs with zero login or credentials required).
 - **`http` connector**: Works out of the box over HTTPS. Recommended credential path: a `chmod 600` token file inside the user-selected folder (`"auth": { "tokenFile": "tokens/<name>" }`); avoid `security add-generic-password`, which hits sandbox Keychain ACL friction.
 - **`file` connector**: Reads JSON feeds inside the container or inside a user-authorized folder persisted via security-scoped bookmarks (**Choose Config Folder…**).
 - **`script` connector**: Executes user-placed scripts in `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` via Apple's official `NSUserUnixTask` API.
@@ -61,6 +61,9 @@ Upload `dist/SecretAgentPacer-0.1.2-MAS.pkg` via **Transporter** or by passing `
 ### App Review Notes Template
 > SecretAgentPacer is a menu bar utility that renders burn-down pace graphs for resetting quotas and budgets.
 >
-> **Testing without credentials:** On first launch, Demo Mode is enabled automatically and renders three sample burn-down meters in the menu bar and dropdown menu. Click the vertical pace bars in the top-right macOS menu bar to inspect the cards, toggle Demo Mode under Meters, or choose a custom config folder.
+> **Testing without credentials:** On first launch, SecretAgentPacer appears as a **"Setup"** pill in the top-right macOS menu bar. Click **"Setup"** to open the onboarding menu, where you can:
+> 1. Click **Try Demo Mode** to immediately preview three realistic burn-down pace graphs in the menu bar and dropdown (no login, AI agent, or credentials required).
+> 2. Click **Create Sample File Meter** to create and open a real local JSON feed (`feeds/sample-meter.json`) backed by a `file` meter — edit `"usedPercent"` (e.g. `42` → `78`) and save to watch the menu bar and graph update live.
+> 3. Click **Copy Agent Setup Prompt** or **Choose Config Folder…** / **Open Config File…** to inspect the configuration workflow.
 >
 > **User-provided sources:** Users connect their own HTTP JSON endpoints, local JSON files inside a user-selected folder, or scripts placed manually in `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` (run via `NSUserUnixTask`).

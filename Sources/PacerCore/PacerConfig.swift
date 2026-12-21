@@ -443,24 +443,8 @@ public struct PacerConfig: Codable, Equatable, Sendable {
         ),
     ]
 
-    public static func defaultConfig(sandboxed: Bool) -> PacerConfig {
-        if sandboxed {
-            return PacerConfig(
-                version: currentVersion,
-                enabled: true,
-                demoMode: true,
-                refreshIntervalSeconds: Thresholds.default.refreshInterval,
-                thresholds: ThresholdsConfig(
-                    amberProjected: Thresholds.default.amberProjected,
-                    redProjected: Thresholds.default.redProjected,
-                    redUsed: Thresholds.default.redUsed,
-                    staleAfterSeconds: Thresholds.default.staleAfter,
-                    minElapsedFraction: Thresholds.default.minElapsedFraction
-                ),
-                meters: []
-            )
-        }
-        return PacerConfig(
+    public static func defaultConfig(sandboxed _: Bool) -> PacerConfig {
+        PacerConfig(
             version: currentVersion,
             enabled: true,
             demoMode: false,
@@ -472,10 +456,7 @@ public struct PacerConfig: Codable, Equatable, Sendable {
                 staleAfterSeconds: Thresholds.default.staleAfter,
                 minElapsedFraction: Thresholds.default.minElapsedFraction
             ),
-            meters: [
-                MeterConfig(id: .claude, name: "Claude", enabled: true, source: MeterSourceConfig(type: .claude)),
-                MeterConfig(id: .codex, name: "ChatGPT (Codex)", enabled: true, source: MeterSourceConfig(type: .codex)),
-            ]
+            meters: []
         )
     }
 
@@ -539,6 +520,16 @@ public struct PacerConfig: Codable, Equatable, Sendable {
         var copy = self
         if let idx = copy.meters.firstIndex(where: { $0.id == id }) {
             copy.meters[idx].enabled = flag
+        }
+        return copy
+    }
+
+    public func upsertingMeter(_ meter: MeterConfig) -> PacerConfig {
+        var copy = self
+        if let idx = copy.meters.firstIndex(where: { $0.id == meter.id }) {
+            copy.meters[idx] = meter
+        } else {
+            copy.meters.append(meter)
         }
         return copy
     }

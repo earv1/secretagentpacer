@@ -3,20 +3,16 @@ import XCTest
 
 final class PacerConfigTests: XCTestCase {
     func testDefaultConfigDirectAndSandboxed() {
-        let direct = PacerConfig.defaultConfig(sandboxed: false)
-        XCTAssertTrue(direct.isEnabled)
-        XCTAssertFalse(direct.isDemoMode)
-        XCTAssertEqual(direct.meters.map(\.id), [.claude, .codex])
-        XCTAssertEqual(direct.effectiveMeters.count, 2)
-        XCTAssertEqual(direct.resolvedThresholds.redProjected, 100)
-        XCTAssertTrue(direct.validate(sandboxed: false).isEmpty)
-
-        let sandbox = PacerConfig.defaultConfig(sandboxed: true)
-        XCTAssertTrue(sandbox.isEnabled)
-        XCTAssertTrue(sandbox.isDemoMode)
-        XCTAssertTrue(sandbox.meters.isEmpty)
-        XCTAssertEqual(sandbox.effectiveMeters.count, 3)
-        XCTAssertTrue(sandbox.validate(sandboxed: true).isEmpty)
+        for sandboxed in [false, true] {
+            let cfg = PacerConfig.defaultConfig(sandboxed: sandboxed)
+            XCTAssertTrue(cfg.isEnabled)
+            XCTAssertFalse(cfg.isDemoMode, "sandboxed=\(sandboxed) should default to onboarding (demoMode=false)")
+            XCTAssertTrue(cfg.meters.isEmpty, "sandboxed=\(sandboxed) should start with no meters")
+            XCTAssertTrue(cfg.effectiveMeters.isEmpty)
+            XCTAssertEqual(OnboardingState(config: cfg), .noMetersConfigured)
+            XCTAssertEqual(cfg.resolvedThresholds.redProjected, 100)
+            XCTAssertTrue(cfg.validate(sandboxed: sandboxed).isEmpty)
+        }
     }
 
     func testRejectsForbiddenSecretKeyNames() {
@@ -107,7 +103,10 @@ final class PacerConfigTests: XCTestCase {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sap-cfg-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmp) }
         let url = tmp.appendingPathComponent("config.json")
-        let cfg = PacerConfig.defaultConfig(sandboxed: false).withMeterEnabled(false, id: .claude)
+        let cfg = PacerConfig(meters: [
+            MeterConfig(id: .claude, name: "Claude", enabled: true, source: MeterSourceConfig(type: .claude)),
+            MeterConfig(id: .codex, name: "ChatGPT (Codex)", enabled: true, source: MeterSourceConfig(type: .codex)),
+        ]).withMeterEnabled(false, id: .claude)
         try cfg.save(to: url)
         let loaded = try PacerConfig.load(from: url)
         XCTAssertEqual(loaded, cfg)
