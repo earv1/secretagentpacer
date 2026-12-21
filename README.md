@@ -54,6 +54,8 @@ Humans are notoriously bad at eyeballing resetting token budgets. Burn too fast 
 - **Zero-secrets config guard**: Raw API keys, Bearer tokens, cookies, and JWTs inside `config.json` are **strictly rejected**. Always reference `chmod 600` token files (`auth.tokenFile`), macOS Keychain (`auth.keychainAccount`), or environment variables (`auth.env`).
 - **Cached graphs on error**: If an upstream endpoint times out or returns an error, I keep displaying your last known burn-down curve alongside the status message instead of blanking out.
 - **Live config reload**: Edits to `config.json` reload automatically with zero restart.
+
+See [`docs/COMPARISON.md`](docs/COMPARISON.md) for a side-by-side comparison with CodexBar, ClaudeBar, OpenUsage, `ccusage`, and other AI usage trackers.
 ## Quick Start
 
 ### Option 1: Homebrew (Recommended)
