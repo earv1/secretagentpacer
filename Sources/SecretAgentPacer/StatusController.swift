@@ -234,13 +234,19 @@ final class StatusController: NSObject, NSMenuDelegate {
                 level: PaceCalculator.level(for: st, now: now, thresholds: t)
             )
         }
-        item.length = BarRenderer.statusItemLength(barCount: bars.count)
-        item.button?.image = BarRenderer.image(bars)
-        if active.isEmpty {
-            item.button?.toolTip = config.isEnabled
-                ? "SecretAgentPacer: no meters enabled"
-                : "SecretAgentPacer: widget disabled"
+        if let guidance = OnboardingGuidance.make(for: OnboardingState(config: config), sandboxed: AppEnvironment.isSandboxed),
+           guidance.state != .demoMode {
+            let image = BarRenderer.setupImage(label: guidance.menuBarLabel)
+            item.length = image.size.width + 6
+            item.button?.image = image
+            item.button?.toolTip = "SecretAgentPacer: \(guidance.title) — click to get started"
+        } else if active.isEmpty {
+            item.length = BarRenderer.statusItemLength(barCount: 0)
+            item.button?.image = BarRenderer.image(bars)
+            item.button?.toolTip = "SecretAgentPacer: widget disabled"
         } else {
+            item.length = BarRenderer.statusItemLength(barCount: bars.count)
+            item.button?.image = BarRenderer.image(bars)
             item.button?.toolTip = active.map { meter in
                 "\(meter.name): \(store.states[meter.id]?.snapshot.map { Format.percent($0.usedPercent) } ?? "—")"
             }.joined(separator: " · ")

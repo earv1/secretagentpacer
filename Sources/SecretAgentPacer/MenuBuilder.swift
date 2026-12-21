@@ -52,17 +52,42 @@ enum MenuBuilder {
             menu.addItem(.separator())
         }
 
-        if config.isDemoMode && config.isEnabled {
-            menu.addItem(info("Demo Mode — copy the Agent Setup Prompt below to connect your real quotas"))
+        let onboarding = OnboardingGuidance.make(for: OnboardingState(config: config), sandboxed: sandboxed)
+        if let onboarding {
+            let card = NSMenuItem()
+            card.view = OnboardingCardView(guidance: onboarding)
+            menu.addItem(card)
+
+            let primary = NSMenuItem(title: onboarding.primaryActionLabel,
+                                     action: #selector(StatusController.copyAgentSetupPrompt),
+                                     keyEquivalent: "p")
+            primary.target = target
+            primary.image = NSImage(systemSymbolName: "doc.on.clipboard.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(paletteColors: [.controlAccentColor]))
+            primary.attributedTitle = NSAttributedString(
+                string: onboarding.primaryActionLabel,
+                attributes: [.font: NSFont.menuFont(ofSize: 0).withWeight(.semibold)])
+            menu.addItem(primary)
+
+            let open = NSMenuItem(title: "Open Config File…", action: #selector(StatusController.openConfig), keyEquivalent: "")
+            open.target = target
+            menu.addItem(open)
+            if sandboxed {
+                let choose = NSMenuItem(title: "Choose Config Folder…", action: #selector(StatusController.chooseConfigFolder), keyEquivalent: "")
+                choose.target = target
+                menu.addItem(choose)
+            }
+            if !config.isDemoMode {
+                let demo = NSMenuItem(title: "Show Sample Meters", action: #selector(StatusController.toggleDemoMode), keyEquivalent: "")
+                demo.target = target
+                menu.addItem(demo)
+            }
             menu.addItem(.separator())
         }
 
         let active = config.effectiveMeters
-        if active.isEmpty {
-            let msg = config.isEnabled
-                ? "No meters enabled — copy the Agent Setup Prompt or enable Demo Mode"
-                : "Widget disabled in config"
-            menu.addItem(info(msg))
+        if active.isEmpty, onboarding == nil {
+            menu.addItem(info("Widget disabled in config"))
             menu.addItem(.separator())
         }
 
@@ -84,14 +109,16 @@ enum MenuBuilder {
         refresh.isEnabled = !active.isEmpty
         menu.addItem(refresh)
 
-        let copyPrompt = NSMenuItem(
-            title: "Copy Agent Setup Prompt",
-            action: #selector(StatusController.copyAgentSetupPrompt),
-            keyEquivalent: "p"
-        )
-        copyPrompt.target = target
-        copyPrompt.isEnabled = true
-        menu.addItem(copyPrompt)
+        if onboarding == nil {
+            let copyPrompt = NSMenuItem(
+                title: "Copy Agent Setup Prompt",
+                action: #selector(StatusController.copyAgentSetupPrompt),
+                keyEquivalent: "p"
+            )
+            copyPrompt.target = target
+            copyPrompt.isEnabled = true
+            menu.addItem(copyPrompt)
+        }
 
         let metersItem = NSMenuItem(title: "Meters", action: nil, keyEquivalent: "")
         metersItem.isEnabled = true
@@ -158,5 +185,11 @@ enum MenuBuilder {
         quit.target = NSApp
         quit.isEnabled = true
         menu.addItem(quit)
+    }
+}
+
+private extension NSFont {
+    func withWeight(_ weight: NSFont.Weight) -> NSFont {
+        NSFont.systemFont(ofSize: pointSize, weight: weight)
     }
 }

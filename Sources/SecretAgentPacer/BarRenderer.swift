@@ -29,6 +29,24 @@ enum BarRenderer {
         imageWidth(barCount: barCount) + 6
     }
 
+    /// Accent pill with a label, shown instead of bars when no real meters are active.
+    static func setupImage(label: String) -> NSImage {
+        let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let textSize = (label as NSString).size(withAttributes: attrs)
+        let size = NSSize(width: ceil(textSize.width) + 16, height: 18)
+        let img = NSImage(size: size, flipped: false) { rect in
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: 1), xRadius: 8, yRadius: 8).fill()
+            (label as NSString).draw(
+                at: NSPoint(x: (rect.width - textSize.width) / 2, y: (rect.height - textSize.height) / 2),
+                withAttributes: attrs)
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
     static func image(_ bars: [Bar]) -> NSImage {
         let size = NSSize(width: imageWidth(barCount: bars.count), height: 18)
         let img = NSImage(size: size, flipped: false) { _ in
