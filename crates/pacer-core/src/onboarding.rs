@@ -1,6 +1,8 @@
 use crate::config::PacerConfig;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum OnboardingState {
     NoMetersConfigured,
     AllMetersDisabled { disabled_count: usize },
@@ -30,7 +32,8 @@ impl OnboardingState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OnboardingGuidance {
     pub state: OnboardingState,
     pub title: String,

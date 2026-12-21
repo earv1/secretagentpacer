@@ -21,13 +21,14 @@ private final class MenuPreviewContainerView: NSView {
     init(cards: [UsageCardView], isDark: Bool) {
         self.isDark = isDark
         let outerPad: CGFloat = 14
-        let menuWidth = UsageCardView.cardWidth
+        let menuWidth = CGFloat(cards.first?.intrinsicContentSize.width ?? 624)
         var y: CGFloat = 6
         var seps: [CGFloat] = []
 
         for card in cards {
-            card.frame = CGRect(x: outerPad, y: outerPad + y, width: menuWidth, height: card.frame.height)
-            y += card.frame.height
+            let h = card.intrinsicContentSize.height
+            card.frame = CGRect(x: outerPad, y: outerPad + y, width: menuWidth, height: h)
+            y += h
             seps.append(outerPad + y + 4)
             y += 9
         }
@@ -85,70 +86,50 @@ private final class MenuPreviewContainerView: NSView {
             menuBg.setFill()
             NSBezierPath(roundedRect: menuRect, xRadius: 10, yRadius: 10).fill()
             ctx.restoreGState()
+
+            let border = NSColor.labelColor.withAlphaComponent(isDark ? 0.16 : 0.12)
+            border.setStroke()
+            let borderPath = NSBezierPath(roundedRect: menuRect.insetBy(dx: 0.5, dy: 0.5), xRadius: 9.5, yRadius: 9.5)
+            borderPath.lineWidth = 1
+            borderPath.stroke()
         }
 
-        let border = NSBezierPath(roundedRect: menuRect.insetBy(dx: 0.5, dy: 0.5), xRadius: 9.5, yRadius: 9.5)
-        border.lineWidth = 1
-        NSColor.labelColor.withAlphaComponent(isDark ? 0.16 : 0.12).setStroke()
-        border.stroke()
-
+        let sepColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.11 : 0.09)
+        sepColor.setFill()
         for sepY in separatorYs {
-            let line = NSBezierPath()
-            line.move(to: CGPoint(x: menuRect.minX + 10, y: floor(sepY) + 0.5))
-            line.line(to: CGPoint(x: menuRect.maxX - 10, y: floor(sepY) + 0.5))
-            line.lineWidth = 0.75
-            NSColor.separatorColor.withAlphaComponent(isDark ? 0.45 : 0.65).setStroke()
-            line.stroke()
+            NSRect(x: menuRect.minX + 12, y: sepY, width: menuRect.width - 24, height: 1).fill()
         }
 
-        let font = NSFont.menuFont(ofSize: 13)
+        let textFont = NSFont.systemFont(ofSize: 13, weight: .regular)
         let trailingFont = NSFont.systemFont(ofSize: 12, weight: .regular)
         for item in footerItems {
-            let titleAttr = NSAttributedString(string: item.title, attributes: [
-                .font: font,
-                .foregroundColor: NSColor.labelColor,
-            ])
-            let tSize = titleAttr.size()
-            titleAttr.draw(in: CGRect(
-                x: menuRect.minX + 14,
-                y: item.y + (22 - tSize.height) * 0.5,
-                width: ceil(tSize.width),
-                height: ceil(tSize.height)
-            ))
+            let titleAttr = NSAttributedString(
+                string: item.title,
+                attributes: [.font: textFont, .foregroundColor: NSColor.labelColor]
+            )
+            titleAttr.draw(at: NSPoint(x: menuRect.minX + 16, y: item.y + 3))
             if let trailing = item.trailing {
-                let trailAttr = NSAttributedString(string: trailing, attributes: [
-                    .font: trailingFont,
-                    .foregroundColor: NSColor.secondaryLabelColor,
-                ])
-                let rSize = trailAttr.size()
-                trailAttr.draw(in: CGRect(
-                    x: menuRect.maxX - 14 - ceil(rSize.width),
-                    y: item.y + (22 - rSize.height) * 0.5,
-                    width: ceil(rSize.width),
-                    height: ceil(rSize.height)
-                ))
+                let trAttr = NSAttributedString(
+                    string: trailing,
+                    attributes: [.font: trailingFont, .foregroundColor: NSColor.secondaryLabelColor]
+                )
+                let trSize = trAttr.size()
+                trAttr.draw(at: NSPoint(x: menuRect.maxX - 16 - ceil(trSize.width), y: item.y + 3.5))
             }
         }
     }
 }
 
 @MainActor
-private func renderPreview(to directory: String) throws {
-    _ = NSApplication.shared
-    NSApp.setActivationPolicy(.prohibited)
-
-    let fm = FileManager.default
-    let dirURL = URL(fileURLWithPath: directory, isDirectory: true)
-    try fm.createDirectory(at: dirURL, withIntermediateDirectories: true)
+private func renderPreview(to dirPath: String) throws {
+    let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+    try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
     let now = Date()
-    let thresholds = Thresholds.default
-
-    let demoMeters = PacerConfig.demoMeters
-    let sampleItems: [(String, ProviderState, [UsageSample])] = demoMeters.map { meter in
-        let profile = meter.source.profile ?? "onPace"
-        let snap = DemoProvider.snapshot(meterID: meter.id, profile: profile, now: now)
-        return (meter.name, ProviderState(snapshot: snap, error: nil, lastAttempt: now), snap.historicalSamples)
+    let snapshot = try RustAppController.demoPreviewSnapshot(includeOnboarding: false, sandboxed: false, now: now)
+    let models = snapshot.menu.items.compactMap { item -> UsageCardModel? in
+        if case .usageCard(let model) = item { return model }
+        return nil
     }
 
     let configs: [(filename: String, appearanceName: NSAppearance.Name, isDark: Bool)] = [
@@ -158,9 +139,7 @@ private func renderPreview(to directory: String) throws {
 
     for cfg in configs {
         guard let appearance = NSAppearance(named: cfg.appearanceName) else { continue }
-        let cards = sampleItems.map {
-            UsageCardView(title: $0.0, state: $0.1, samples: $0.2, now: now, thresholds: thresholds)
-        }
+        let cards = models.map { UsageCardView(model: $0) }
         let container = MenuPreviewContainerView(cards: cards, isDark: cfg.isDark)
         container.appearance = appearance
         for card in cards { card.appearance = appearance }
@@ -182,9 +161,17 @@ private func renderPreview(to directory: String) throws {
         ) else { continue }
         rep.size = NSSize(width: w, height: h)
 
-        appearance.performAsCurrentDrawingAppearance {
-            container.cacheDisplay(in: container.bounds, to: rep)
+        NSGraphicsContext.saveGraphicsState()
+        NSAppearance.current = appearance
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
+            NSGraphicsContext.restoreGraphicsState()
+            continue
         }
+        NSGraphicsContext.current = ctx
+        container.layoutSubtreeIfNeeded()
+        container.displayIgnoringOpacity(container.bounds, in: ctx)
+        ctx.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
 
         if let png = rep.representation(using: .png, properties: [:]) {
             let outURL = dirURL.appendingPathComponent(cfg.filename)
@@ -199,37 +186,7 @@ let sandboxed = AppEnvironment.isSandboxed
 let hasExplicitConfig = arguments.contains("--config")
 let configURL = PacerConfig.cliConfigURL(arguments: arguments, sandboxed: sandboxed)
 
-if arguments.contains("--help") || arguments.contains("-h") {
-    print("""
-    SecretAgentPacer \(AppEnvironment.appVersion) — macOS menu bar burn-down pace tracker
-
-    Usage:
-      SecretAgentPacer                             Launch menu bar app
-      SecretAgentPacer --config <path>             Use a custom config.json path
-      SecretAgentPacer --init-config [--force]     Write starter config.json
-      SecretAgentPacer --validate-config           Validate config.json & zero-secrets policy
-      SecretAgentPacer --dump                      Fetch all enabled meters once and print results
-      SecretAgentPacer --schema                    Print JSON Schema for config.json & PacerPayload
-      SecretAgentPacer --agent-prompt              Print the Agent Setup Prompt to stdout
-      SecretAgentPacer --render-preview <dir>      Render dark/light menu preview PNGs
-      SecretAgentPacer --version                   Print version
-    """)
-    exit(0)
-} else if arguments.contains("--version") {
-    print(AppEnvironment.appVersion)
-    exit(0)
-} else if arguments.contains("--schema") {
-    print(PacerConfig.jsonSchema())
-    exit(0)
-} else if arguments.contains("--agent-prompt") {
-    print(AgentPrompt.render(
-        sandboxed: sandboxed,
-        configPath: configURL.path,
-        scriptsDirPath: UserScriptProvider.defaultScriptsDirectory()?.path,
-        appBinaryPath: AppEnvironment.executablePath
-    ))
-    exit(0)
-} else if let idx = arguments.firstIndex(of: "--render-preview") {
+if let idx = arguments.firstIndex(of: "--render-preview") {
     let dir = (idx + 1 < arguments.count) ? arguments[idx + 1] : "/tmp/secretagentpacer-preview"
     MainActor.assumeIsolated {
         do {
@@ -240,85 +197,38 @@ if arguments.contains("--help") || arguments.contains("-h") {
             exit(1)
         }
     }
-} else if arguments.contains("--init-config") {
-    let force = arguments.contains("--force")
-    if !force && FileManager.default.fileExists(atPath: configURL.path) {
-        writeStderr("config error: file already exists at \(configURL.path) (pass --force to overwrite)")
-        exit(1)
-    }
-    do {
-        let cfg = PacerConfig.defaultConfig(sandboxed: sandboxed)
-        try cfg.save(to: configURL)
-        print(configURL.path)
-        exit(0)
-    } catch {
-        writeStderr("config error: \(error.localizedDescription)")
-        exit(1)
-    }
-} else if arguments.contains("--validate-config") {
-    do {
-        let cfg = try PacerConfig.load(from: configURL, sandboxed: sandboxed)
-        let issues = cfg.validate(sandboxed: sandboxed)
-        if !issues.isEmpty {
-            for issue in issues {
-                writeStderr("validation error: \(issue)")
-            }
-            exit(1)
-        }
-        print("OK (\(configURL.path)): \(cfg.meters.count) meter(s), \(cfg.effectiveMeters.count) active")
-        exit(0)
-    } catch {
-        writeStderr("config error: \(error.localizedDescription)")
-        exit(1)
-    }
-} else if arguments.contains("--dump") {
-    let cfg: PacerConfig
-    do {
-        cfg = try PacerConfig.load(from: configURL, sandboxed: sandboxed)
-        let issues = cfg.validate(sandboxed: sandboxed)
-        if !issues.isEmpty {
-            writeStderr("config error: " + issues.joined(separator: "; "))
-            exit(1)
-        }
-    } catch {
-        writeStderr("config error: \(error.localizedDescription)")
-        exit(1)
-    }
+}
 
-    Task {
-        let now = Date()
-        let thresholds = cfg.resolvedThresholds
-        let baseDir = configURL.deletingLastPathComponent()
-        let activeMeters = cfg.effectiveMeters
-        let providers = await MainActor.run {
-            MeterStore.buildProviders(for: activeMeters, configBaseDir: baseDir, sandboxed: sandboxed, thresholds: thresholds)
+do {
+    let cliOutcome = try RustCLI.run(
+        args: Array(arguments.dropFirst()),
+        appVersion: AppEnvironment.appVersion,
+        appBinaryPath: AppEnvironment.executablePath,
+        scriptsDirPath: UserScriptProvider.defaultScriptsDirectory()?.path,
+        defaultSandboxed: sandboxed,
+        platform: sandboxed ? .macOSSandboxed : .macOSDirect
+    )
+    if cliOutcome.handled {
+        if !cliOutcome.stdout.isEmpty {
+            FileHandle.standardOutput.write(Data(cliOutcome.stdout.utf8))
         }
-        for meter in cfg.displayedAllMeters {
-            if !cfg.isEnabled || (!cfg.isDemoMode && !meter.isEnabled) {
-                print(DumpFormatter.disabledLine(meter: meter))
-                continue
-            }
-            guard let provider = providers[meter.id] else { continue }
-            let result: Result<UsageSnapshot, Error>
-            do {
-                result = .success(try await provider.fetch(now: now))
-            } catch {
-                result = .failure(error)
-            }
-            print(DumpFormatter.line(meter: meter, result: result, now: now, thresholds: thresholds))
+        if !cliOutcome.stderr.isEmpty {
+            FileHandle.standardError.write(Data(cliOutcome.stderr.utf8))
         }
-        exit(0)
+        exit(cliOutcome.exitCode)
     }
-    RunLoop.main.run()
-} else {
-    MainActor.assumeIsolated {
-        let app = NSApplication.shared
-        let delegate = AppDelegate(
-            explicitConfigURL: hasExplicitConfig ? configURL : nil,
-            sandboxed: sandboxed
-        )
-        app.delegate = delegate
-        app.setActivationPolicy(.accessory)
-        app.run()
-    }
+} catch {
+    writeStderr("cli error: \(error.localizedDescription)")
+    exit(1)
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate(
+        explicitConfigURL: hasExplicitConfig ? configURL : nil,
+        sandboxed: sandboxed
+    )
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
 }

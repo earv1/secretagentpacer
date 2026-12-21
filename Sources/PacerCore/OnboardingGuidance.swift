@@ -1,32 +1,66 @@
+import CPacerFFI
 import Foundation
+
+private struct OnboardingReq: Encodable {
+    let config: PacerConfig
+    let sandboxed: Bool
+}
+
+private struct OnboardingResp: Decodable {
+    let state: OnboardingState
+    let guidance: OnboardingGuidance?
+}
 
 /// Classifies whether the user still needs to set up real meters, and supplies the guidance copy
 /// shown in the menu's onboarding card.
-public enum OnboardingState: Equatable, Sendable {
+public enum OnboardingState: Equatable, Decodable, Sendable {
     case noMetersConfigured
     case allMetersDisabled(disabledCount: Int)
     case demoMode
     case configured
 
-    public init(config: PacerConfig) {
-        if !config.isEnabled {
-            // The user deliberately switched the whole widget off; nothing to onboard.
-            self = .configured
-        } else if config.isDemoMode {
-            self = .demoMode
-        } else if config.meters.isEmpty {
-            self = .noMetersConfigured
-        } else if config.meters.allSatisfy({ !$0.isEnabled }) {
-            self = .allMetersDisabled(disabledCount: config.meters.count)
-        } else {
-            self = .configured
+    private enum CodingKeys: String, CodingKey {
+        case allMetersDisabled
+    }
+
+    private enum AllMetersDisabledKeys: String, CodingKey {
+        case disabledCount
+        case disabled_count
+    }
+
+    public init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(), let str = try? single.decode(String.self) {
+            switch str {
+            case "noMetersConfigured": self = .noMetersConfigured
+            case "demoMode": self = .demoMode
+            case "configured": self = .configured
+            default:
+                throw DecodingError.dataCorruptedError(in: single, debugDescription: "Unknown OnboardingState: \(str)")
+            }
+            return
         }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let inner = try c.nestedContainer(keyedBy: AllMetersDisabledKeys.self, forKey: .allMetersDisabled)
+        if let count = try? inner.decode(Int.self, forKey: .disabledCount) {
+            self = .allMetersDisabled(disabledCount: count)
+        } else {
+            let count = try inner.decode(Int.self, forKey: .disabled_count)
+            self = .allMetersDisabled(disabledCount: count)
+        }
+    }
+
+    public init(config: PacerConfig) {
+        let resp: OnboardingResp? = try? RustBridge.callJSON(
+            pacer_onboarding_guidance,
+            req: OnboardingReq(config: config, sandboxed: false)
+        )
+        self = resp?.state ?? .configured
     }
 
     public var needsOnboarding: Bool { self != .configured }
 }
 
-public struct OnboardingGuidance: Equatable, Sendable {
+public struct OnboardingGuidance: Equatable, Decodable, Sendable {
     public var state: OnboardingState
     public var title: String
     public var subtitle: String
@@ -36,50 +70,24 @@ public struct OnboardingGuidance: Equatable, Sendable {
     public var menuBarLabel: String
 
     public static func make(for state: OnboardingState, sandboxed: Bool) -> OnboardingGuidance? {
-        let promptChoice = "Copy Agent Setup Prompt — paste into your AI coding agent to connect real meters automatically."
-        let sampleFileChoice = sandboxed
-            ? "Create Sample File Meter (or choose a config folder) — creates an editable local JSON feed, no coding agent needed."
-            : "Create Sample File Meter (or open config.json) — creates an editable local JSON feed, no coding agent needed."
-        let demoChoice = "Try Demo Mode — preview sample burn-down pace graphs immediately."
-
+        let cfg: PacerConfig
         switch state {
         case .configured:
             return nil
         case .noMetersConfigured:
-            return OnboardingGuidance(
-                state: state,
-                title: "Set up your first meter",
-                subtitle: "No accounts are connected yet. Pick a way to start:",
-                steps: [promptChoice, sampleFileChoice, demoChoice],
-                primaryActionLabel: "Copy Agent Setup Prompt",
-                menuBarLabel: "Setup")
+            cfg = PacerConfig(version: 1, enabled: true, demoMode: false, meters: [])
         case .allMetersDisabled(let count):
-            let noun = count == 1 ? "meter is" : "meters are"
-            return OnboardingGuidance(
-                state: state,
-                title: "Turn on a meter",
-                subtitle: "\(count) \(noun) configured but switched off.",
-                steps: [
-                    "Open Meters below and tick one to enable it.",
-                    promptChoice,
-                    sampleFileChoice,
-                ],
-                primaryActionLabel: "Copy Agent Setup Prompt",
-                menuBarLabel: "Setup")
+            let disabled = (0..<max(1, count)).map { i in
+                MeterConfig(id: MeterID("m\(i)"), name: "m\(i)", enabled: false, source: MeterSourceConfig(type: .demo))
+            }
+            cfg = PacerConfig(version: 1, enabled: true, demoMode: false, meters: disabled)
         case .demoMode:
-            return OnboardingGuidance(
-                state: state,
-                title: "Demo Mode — sample data shown",
-                subtitle: "Sample burn-down graphs are shown below. Ready to connect your real accounts?",
-                steps: [
-                    "Click Copy Agent Setup Prompt right below and paste it into your AI coding agent to connect your real accounts.",
-                    sandboxed
-                        ? "Or click Create Sample File Meter / Choose Config Folder… to track your own JSON feed."
-                        : "Or click Create Sample File Meter / Open Config File… to add meters yourself.",
-                    "Click Exit Demo Mode below anytime to switch back to your own meters.",
-                ],
-                primaryActionLabel: "Copy Agent Setup Prompt",
-                menuBarLabel: "Demo")
+            cfg = PacerConfig(version: 1, enabled: true, demoMode: true, meters: [])
         }
+        let resp: OnboardingResp? = try? RustBridge.callJSON(
+            pacer_onboarding_guidance,
+            req: OnboardingReq(config: cfg, sandboxed: sandboxed)
+        )
+        return resp?.guidance
     }
 }

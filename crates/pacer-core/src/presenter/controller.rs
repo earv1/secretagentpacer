@@ -8,11 +8,13 @@ use std::sync::Arc;
 use crate::agent_prompt::{AgentPrompt, TargetPlatform};
 use crate::config::PacerConfig;
 use crate::history::UsageHistoryStore;
-use crate::models::MeterId;
+use crate::models::{MeterId, UsageSnapshot};
 use crate::presenter::menu_spec::{HostEffect, MenuSpec, UiAction, UiSnapshot};
 use crate::presenter::status_bar::StatusBarSpec;
 use crate::providers::factory::{ProviderFactory, ProviderFactoryContext, default_scripts_dir};
+use crate::providers::script_runner::ScriptRunner;
 use crate::providers::store::MeterStore;
+use crate::providers::{ProviderError, UsageProvider};
 use crate::sample_meter::SampleMeterTemplate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +85,13 @@ pub struct AppController {
 
 impl AppController {
     pub fn new(init: ControllerInit) -> Self {
+        Self::new_with_script_runner(init, None)
+    }
+
+    pub fn new_with_script_runner(
+        init: ControllerInit,
+        script_runner: Option<Arc<dyn ScriptRunner>>,
+    ) -> Self {
         let sandboxed = init.platform.is_sandboxed();
         let (config, config_load_failed, config_error) =
             match PacerConfig::load(&init.config_path, sandboxed) {
@@ -109,6 +118,9 @@ impl AppController {
             config.resolved_thresholds(),
         );
         context.local_offset_secs = init.local_offset_secs;
+        if let Some(sr) = script_runner {
+            context.script_runner = sr;
+        }
         let history = Arc::new(UsageHistoryStore::new(init.history_path));
         let factory = ProviderFactory;
         let store = MeterStore::new(&config, history, factory, &context);
@@ -414,18 +426,37 @@ impl AppController {
         self.snapshot(now)
     }
 
-    pub async fn refresh(&mut self, plan: RefreshPlan, now: DateTime<Utc>) -> UiSnapshot {
+    pub fn begin_refresh(
+        &mut self,
+        plan: RefreshPlan,
+        now: DateTime<Utc>,
+    ) -> Vec<Arc<dyn UsageProvider>> {
         match plan {
-            RefreshPlan::None => {}
-            RefreshPlan::All { force } => {
-                self.store.refresh_all(now, force).await;
-            }
+            RefreshPlan::None => Vec::new(),
+            RefreshPlan::All { force } => self.store.begin_refresh(None, now, force),
             RefreshPlan::Ids { ids, force } => {
                 let set: HashSet<MeterId> = ids.into_iter().collect();
-                self.store.refresh(Some(&set), now, force).await;
+                self.store.begin_refresh(Some(&set), now, force)
             }
         }
+    }
+
+    pub fn finish_refresh(
+        &mut self,
+        results: Vec<(MeterId, Result<UsageSnapshot, ProviderError>)>,
+        now: DateTime<Utc>,
+    ) -> UiSnapshot {
+        self.store.finish_refresh(results, now);
         self.snapshot(now)
+    }
+
+    pub async fn refresh(&mut self, plan: RefreshPlan, now: DateTime<Utc>) -> UiSnapshot {
+        let due = self.begin_refresh(plan, now);
+        if due.is_empty() {
+            return self.snapshot(now);
+        }
+        let results = MeterStore::execute_refresh_tasks(due, now).await;
+        self.finish_refresh(results, now)
     }
 
     fn save_and_apply(&mut self, next: PacerConfig) -> bool {

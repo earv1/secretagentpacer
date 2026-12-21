@@ -11,7 +11,13 @@ let package = Package(
     targets: [
         .target(
             name: "PacerCore",
-            path: "Sources/PacerCore"
+            dependencies: ["CPacerFFI"],
+            path: "Sources/PacerCore",
+            linkerSettings: [
+                .linkedFramework("Security"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("SystemConfiguration"),
+            ]
         ),
         .executableTarget(
             name: "SecretAgentPacer",
@@ -23,6 +29,10 @@ let package = Package(
             name: "PacerCoreTests",
             dependencies: ["PacerCore"],
             path: "Tests/PacerCoreTests"
+        ),
+        .binaryTarget(
+            name: "CPacerFFI",
+            path: "build/PacerFFI.xcframework"
         ),
     ]
 )

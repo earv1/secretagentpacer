@@ -1,0 +1,4 @@
+module CPacerFFI {
+    header "pacer_ffi.h"
+    export *
+}
