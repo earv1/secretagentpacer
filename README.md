@@ -164,4 +164,4 @@ See [`docs/APP_STORE.md`](docs/APP_STORE.md) for build and App Store submission 
 
 GNU General Public License v3.0 (GPL-3.0-only) — Copyright © 2026 `earv1`. See [`LICENSE`](LICENSE).
 
-The public source code is licensed under GPL-3.0-only, while official Apple App Store builds and any commercial companion apps (such as future Apple Watch / iOS versions) are distributed separately by copyright holder `earv1`. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contributor licensing terms.
+The public source code is licensed under GPL-3.0-only, while official Apple App Store builds and any commercial companion apps (such as future Apple Watch / iOS versions) are distributed separately by copyright holder `earv1`. Outside pull requests require signing the [**Contributor License Agreement (`CLA.md`)**](CLA.md) once via the PR bot before merge; see [`CONTRIBUTING.md`](CONTRIBUTING.md) for contributor guidelines.
