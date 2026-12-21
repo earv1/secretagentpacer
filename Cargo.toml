@@ -5,6 +5,7 @@ members = [
     "crates/pacer-cli",
     "crates/pacer-ffi",
     "crates/pacer-ui",
+    "crates/pacer-windows",
 ]
 
 [workspace.package]

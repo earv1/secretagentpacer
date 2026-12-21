@@ -4,15 +4,16 @@ Paste this prompt into **Claude Code**, **Codex**, **pi**, or any coding agent (
 
 ---
 
-Help me configure **SecretAgentPacer** (a macOS menu bar burn-down pace tracker) to monitor my AI coding quotas, API budgets, or custom resetting limits.
+Help me configure **SecretAgentPacer** (a macOS menu bar / Windows system tray burn-down pace tracker) to monitor my AI coding quotas, API budgets, or custom resetting limits.
 
 ## Environment
-- Direct build config: `~/.config/secretagentpacer/config.json`
-- Mac App Store (Sandboxed) config: click **Copy Agent Setup Prompt** inside the app to get your exact container path and Application Scripts directory.
-- CLI binary (Direct build): `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (`--validate-config`, `--dump`, `--schema`)
+- **macOS Direct build config**: `~/.config/secretagentpacer/config.json`
+- **macOS App Store (Sandboxed) config**: click **Copy Agent Setup Prompt** inside the app to get your exact container path and Application Scripts directory.
+- **Windows config**: `%APPDATA%\SecretAgentPacer\config.json` (or `%USERPROFILE%\.config\secretagentpacer\config.json` if absent)
+- **CLI binary**: `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (macOS) or `pacer.exe` / `SecretAgentPacer.exe` (Windows) (`--validate-config`, `--dump`, `--schema`)
 
 ## Security Rule (Strictly Enforced)
-**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` files referenced by `auth.tokenFile`, in macOS Keychain (`auth.keychainAccount`, Direct builds only), or read them inside a local collector script. On Mac App Store builds, use `auth.tokenFile` inside the folder you selected (sandbox Keychain ACLs make `security add-generic-password` unreliable).
+**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` token files referenced by `auth.tokenFile`, in macOS Keychain / Windows Credential Manager (`SecretAgentPacer/<account>` via `auth.keychainAccount`), or read them inside a local collector script. On Mac App Store builds, use `auth.tokenFile` inside the folder you selected (sandbox Keychain ACLs make `security add-generic-password` unreliable).
 
 ## Universal `PacerPayload` JSON Contract
 Any `file`, `command`, `script`, or direct `http` meter only needs to output:

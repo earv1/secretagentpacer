@@ -5,7 +5,7 @@
 <h1 align="center">SecretAgentPacer</h1>
 
 <p align="center">
-  <strong>A free, open-source macOS menu bar utility for AI coding quotas, API budgets, and resetting rate limits.</strong>
+  <strong>A free, open-source macOS menu bar & Windows system tray utility for AI coding quotas, API budgets, and resetting rate limits, powered by shared Rust <code>pacer-core</code>.</strong>
 </p>
 
 > **🤖 INCOMING TRANSMISSION // UNIT: SECRET AGENT PACER**
@@ -51,7 +51,7 @@ Humans are notoriously bad at eyeballing resetting token budgets. Burn too fast 
   - `script` — Run user-installed executable scripts via `NSUserUnixTask` inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` (works inside the Mac App Store sandbox!).
   - `claude` & `codex` — Built-in presets for Claude Code and ChatGPT/Codex (Direct build).
   - `demo` — Built-in 30-minute burn-down curves for instant preview and zero-credential onboarding.
-- **Zero-secrets config guard**: Raw API keys, Bearer tokens, cookies, and JWTs inside `config.json` are **strictly rejected**. Always reference `chmod 600` token files (`auth.tokenFile`), macOS Keychain (`auth.keychainAccount`), or environment variables (`auth.env`).
+- **Zero-secrets config guard**: Raw API keys, Bearer tokens, cookies, and JWTs inside `config.json` are **strictly rejected**. Always reference `chmod 600` token files (`auth.tokenFile`), macOS Keychain / Windows Credential Manager (`auth.keychainAccount`), or environment variables (`auth.env`).
 - **Cached graphs on error**: If an upstream endpoint times out or returns an error, I keep displaying your last known burn-down curve alongside the status message instead of blanking out.
 - **Live config reload**: Edits to `config.json` reload automatically with zero restart.
 
@@ -74,9 +74,18 @@ brew install --cask earv1/tap/secretagentpacer
 2. Open the `.dmg` and drag **SecretAgentPacer.app** into **Applications**.
 3. Launch **SecretAgentPacer** (Developer ID–signed and Apple-notarized).
 
-### Option 3: Install from Source (No Gatekeeper Prompt)
+### Option 3: Windows (System Tray & `pacer.exe`)
 
-Requires macOS 14+ and Xcode / Swift toolchain:
+1. Download **`SecretAgentPacer-windows-x64.zip`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest) (or CI artifacts).
+2. Extract `SecretAgentPacer.exe` and `pacer.exe` into a folder (and optionally add it to `PATH`).
+3. Launch **`SecretAgentPacer.exe`**:
+   - Left-click the tray icon for the Dark/Light burn-down flyout; right-click for the native tray menu (including **Launch at Login** via `HKCU\...\Run`).
+   - Reads `%APPDATA%\SecretAgentPacer\config.json` (or `~/.config/secretagentpacer/config.json` if `%APPDATA%\SecretAgentPacer\config.json` does not exist yet).
+   - Stores `auth.keychainAccount` credentials in Windows Credential Manager under `SecretAgentPacer/<account>`.
+
+### Option 4: Install from Source
+
+**macOS (macOS 14+ and Xcode / Swift toolchain):**
 
 ```bash
 git clone https://github.com/earv1/secretagentpacer.git
@@ -88,6 +97,14 @@ Or build a universal `.dmg` yourself:
 
 ```bash
 UNIVERSAL=true VERSION=0.1.2 ./scripts/package-dmg.sh
+```
+
+**Windows (Rust toolchain, MSVC or GNU):**
+
+```powershell
+git clone https://github.com/earv1/secretagentpacer.git
+cd secretagentpacer
+cargo build --release -p pacer-windows -p pacer-cli
 ```
 
 The Homebrew Cask definition lives at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).

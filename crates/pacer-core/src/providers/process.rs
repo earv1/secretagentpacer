@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+#[cfg(unix)]
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
