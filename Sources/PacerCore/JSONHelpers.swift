@@ -21,7 +21,9 @@ public enum J {
     public static func string(_ v: Any?) -> String? { (v as? String).flatMap { $0.isEmpty ? nil : $0 } }
 
     public static func double(_ v: Any?) -> Double? {
-        if v is Bool { return nil }
+        guard let v else { return nil }
+        // Check exact Swift Bool first so NSNumber(0)/NSNumber(1) don't bridge to Bool on Darwin.
+        if type(of: v) == Bool.self { return nil }
         if let n = v as? NSNumber {
             // Avoid treating JSON booleans bridged as CFBoolean/NSNumber as 0/1.
             if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }

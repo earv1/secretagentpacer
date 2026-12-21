@@ -196,4 +196,45 @@ final class PacerPayloadAndProvidersTests: XCTestCase {
         XCTAssertEqual(store.states["m1"]?.error, "HTTP 503")
         XCTAssertEqual(store.states["m1"]?.snapshot?.usedPercent, 40)
     }
+
+    func testJDoubleHandlesZeroOneAndRejectsBooleans() throws {
+        // From JSONSerialization (NSNumber / CFBoolean bridging on Darwin)
+        let raw = Data("""
+        {
+          "zeroInt": 0,
+          "oneInt": 1,
+          "zeroFloat": 0.0,
+          "oneFloat": 1.0,
+          "boolTrue": true,
+          "boolFalse": false,
+          "usedPercent": 0.0,
+          "others": [
+            { "label": "5h zero", "usedPercent": 0.0 },
+            { "label": "5h one", "usedPercent": 1.0 }
+          ]
+        }
+        """.utf8)
+        let obj = try J.object(raw, "test")
+        XCTAssertEqual(J.double(obj["zeroInt"]), 0)
+        XCTAssertEqual(J.double(obj["oneInt"]), 1)
+        XCTAssertEqual(J.double(obj["zeroFloat"]), 0)
+        XCTAssertEqual(J.double(obj["oneFloat"]), 1)
+        XCTAssertNil(J.double(obj["boolTrue"]))
+        XCTAssertNil(J.double(obj["boolFalse"]))
+
+        // Native Swift values
+        XCTAssertEqual(J.double(0), 0)
+        XCTAssertEqual(J.double(1), 1)
+        XCTAssertEqual(J.double(0.0), 0)
+        XCTAssertEqual(J.double(1.0), 1)
+        XCTAssertNil(J.double(true))
+        XCTAssertNil(J.double(false))
+
+        // End-to-end PacerPayload parsing with 0% and 1% values
+        let snap = try PacerPayload.parse(raw, meterID: "m", defaultSource: "test")
+        XCTAssertEqual(snap.usedPercent, 0)
+        XCTAssertEqual(snap.others.count, 2)
+        XCTAssertEqual(snap.others[0].usedPercent, 0)
+        XCTAssertEqual(snap.others[1].usedPercent, 1)
+    }
 }
