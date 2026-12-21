@@ -29,20 +29,16 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 Installs **SecretAgentPacer.app** plus the **`pacer`** CLI command:
 
 ```bash
-brew install --cask --no-quarantine earv1/tap/secretagentpacer
+brew install --cask earv1/tap/secretagentpacer
 ```
 
-*(Alias: `earv1/tap/agentpacer`. The `--no-quarantine` flag skips the Gatekeeper warning while `v0.1.0` is ad-hoc signed; Apple Developer ID notarization is planned.)*
+*(Alias: `earv1/tap/agentpacer`. Signed with Apple Developer ID and notarized by Apple — no Gatekeeper workarounds required.)*
 
 ### Option 2: Download the DMG (Apple Silicon & Intel, macOS 14+)
 
-1. Download **`SecretAgentPacer-0.1.0.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
+1. Download **`SecretAgentPacer-0.1.1.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
 2. Open the `.dmg` and drag **SecretAgentPacer.app** into **Applications**.
-3. `v0.1.0` is ad-hoc signed (Apple Developer ID notarization coming soon), so if macOS Gatekeeper blocks the first launch, clear quarantine once in Terminal:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/SecretAgentPacer.app && open /Applications/SecretAgentPacer.app
-```
+3. Launch **SecretAgentPacer** (Developer ID–signed and Apple-notarized).
 
 ### Option 3: Install from Source (No Gatekeeper Prompt)
 
@@ -57,7 +53,7 @@ cd secretagentpacer
 Or build a universal `.dmg` yourself:
 
 ```bash
-UNIVERSAL=true VERSION=0.1.0 ./scripts/package-dmg.sh
+UNIVERSAL=true VERSION=0.1.1 ./scripts/package-dmg.sh
 ```
 
 The Homebrew Cask definition lives at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).
@@ -105,7 +101,7 @@ SecretAgentPacer also supports a fully App-Store-compliant sandboxed build (`App
 - Launches in **Demo Mode** on first run (instant burn-down graphs with zero credentials required).
 - Supports `http` (with macOS Keychain or user-selected token files), `file` (via security-scoped folder bookmark), and `script` (via Apple's `NSUserUnixTask` in `~/Library/Application Scripts/com.earv1.SecretAgentPacer/`).
 
-See [`docs/APP_STORE.md`](docs/APP_STORE.md) for build and App Store submission details.
+See [`docs/APP_STORE.md`](docs/APP_STORE.md) for build and App Store submission details, and [`docs/PRIVACY.md`](docs/PRIVACY.md) for the privacy policy (zero data collection).
 
 ## License
 
