@@ -137,4 +137,6 @@ See [`docs/APP_STORE.md`](docs/APP_STORE.md) for build and App Store submission 
 
 ## License
 
-MIT License — Copyright © 2026 `earv1`. See [`LICENSE`](LICENSE).
+GNU General Public License v3.0 (GPL-3.0-only) — Copyright © 2026 `earv1`. See [`LICENSE`](LICENSE).
+
+The public source code is licensed under GPL-3.0-only, while official Apple App Store builds and any commercial companion apps (such as future Apple Watch / iOS versions) are distributed separately by copyright holder `earv1`. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contributor licensing terms.
