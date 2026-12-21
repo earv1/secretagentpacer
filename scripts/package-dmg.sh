@@ -48,5 +48,5 @@ if [[ -n "$NOTARY_PROFILE" ]]; then
   xcrun stapler validate "$DMG_PATH"
 fi
 
-shasum -a 256 "$DMG_PATH" | tee "${DMG_PATH}.sha256"
+(cd "$DIST_DIR" && shasum -a 256 "$(basename "$DMG_PATH")") | tee "${DMG_PATH}.sha256"
 echo "Packaged DMG: $DMG_PATH"
