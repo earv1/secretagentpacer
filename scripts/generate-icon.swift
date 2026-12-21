@@ -46,8 +46,8 @@ func renderIcon(from source: CGImage, size px: Int) -> NSBitmapImageRep {
     let radius = cardRect.width * 0.226
     let cardPath = CGPath(roundedRect: cardRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-    // Matching charcoal backdrop color (#14181B)
-    let bgColor = NSColor(srgbRed: 20.0 / 255.0, green: 24.0 / 255.0, blue: 27.0 / 255.0, alpha: 1.0).cgColor
+    // Matching charcoal backdrop color (#111415)
+    let bgColor = NSColor(srgbRed: 17.0 / 255.0, green: 20.0 / 255.0, blue: 21.0 / 255.0, alpha: 1.0).cgColor
 
     // Outer drop shadow
     cg.saveGState()
