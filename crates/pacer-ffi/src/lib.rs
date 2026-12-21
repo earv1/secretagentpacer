@@ -1388,9 +1388,19 @@ pub extern "C" fn pacer_controller_refresh(
             Ok(r) => r,
             Err(e) => return e,
         };
+        let now = req.now.unwrap_or_else(Utc::now);
         let h = unsafe { &*handle };
+        let due = {
+            let mut ctrl = h.controller.lock().unwrap();
+            ctrl.begin_refresh(req.plan, now)
+        };
+        if due.is_empty() {
+            let ctrl = h.controller.lock().unwrap();
+            return ok_json(ctrl.snapshot(now));
+        }
+        let results = runtime().block_on(MeterStore::execute_refresh_tasks(due, now));
         let mut ctrl = h.controller.lock().unwrap();
-        let snap = runtime().block_on(ctrl.refresh(req.plan, req.now.unwrap_or_else(Utc::now)));
+        let snap = ctrl.finish_refresh(results, now);
         ok_json(snap)
     })
 }
@@ -1607,5 +1617,108 @@ mod tests {
         let snap: UiSnapshot = serde_json::from_value(resp["ok"].clone()).unwrap();
         assert!(snap.is_demo_mode);
         assert!(snap.menu.items.iter().any(|item| matches!(item, MenuItemSpec::UsageCard { .. })));
+    }
+    #[test]
+    fn controller_refresh_does_not_block_concurrent_snapshot() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        struct CallbackGate {
+            started_tx: Mutex<Option<mpsc::Sender<()>>>,
+            release_rx: Mutex<mpsc::Receiver<()>>,
+        }
+
+        unsafe extern "C" fn slow_script_cb(
+            user_data: *mut c_void,
+            _script_name: *const c_char,
+            _args_json: *const c_char,
+            _timeout: f64,
+        ) -> *mut c_char {
+            let gate = unsafe { &*(user_data as *const CallbackGate) };
+            if let Some(tx) = gate.started_tx.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+            let _ = gate.release_rx.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            let b64 = BASE64.encode(r#"{"usedPercent":42.0,"windowSeconds":86400}"#);
+            let payload = serde_json::json!({ "okBase64": b64 }).to_string();
+            CString::new(payload).unwrap().into_raw()
+        }
+
+        unsafe extern "C" fn free_script_str(ptr: *mut c_char) {
+            if !ptr.is_null() {
+                unsafe { drop(CString::from_raw(ptr)) };
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("pacer-ffi-concurrent-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.json");
+        let cfg = serde_json::json!({
+            "version": 1,
+            "enabled": true,
+            "demoMode": false,
+            "meters": [{
+                "id": "slow-script",
+                "name": "Slow",
+                "enabled": true,
+                "source": { "type": "script", "script": "slow.sh" }
+            }]
+        });
+        fs::write(&cfg_path, serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
+
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let gate = Box::new(CallbackGate {
+            started_tx: Mutex::new(Some(started_tx)),
+            release_rx: Mutex::new(release_rx),
+        });
+        let gate_ptr = (&*gate as *const CallbackGate) as *mut c_void;
+
+        let init = serde_json::json!({
+            "configPath": cfg_path.to_string_lossy(),
+            "historyPath": null,
+            "scriptsDir": dir.to_string_lossy(),
+            "appBinaryPath": "/usr/local/bin/pacer",
+            "platform": "macOSSandboxed",
+            "loginItemEnabled": false,
+            "localOffsetSecs": 0
+        })
+        .to_string();
+        let c_init = CString::new(init).unwrap();
+        let handle = pacer_controller_new(
+            c_init.as_ptr(),
+            Some(slow_script_cb),
+            Some(free_script_str),
+            gate_ptr,
+        );
+        assert!(!handle.is_null());
+
+        let handle_addr = handle as usize;
+        let refresh_thread = std::thread::spawn(move || {
+            let req = CString::new(r#"{"plan":{"kind":"all","force":true}}"#).unwrap();
+            take_string(pacer_controller_refresh(
+                handle_addr as *mut PacerControllerHandle,
+                req.as_ptr(),
+            ))
+        });
+
+        started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("refresh should enter slow script callback");
+
+        // Snapshot must succeed immediately without waiting for release_tx!
+        let snap_str = take_string(pacer_controller_snapshot(handle, std::ptr::null()));
+        let snap_val: Value = serde_json::from_str(&snap_str).unwrap();
+        assert!(snap_val.get("ok").is_some(), "snapshot failed during in-flight refresh: {snap_str}");
+
+        let _ = release_tx.send(());
+        let refresh_str = refresh_thread.join().unwrap();
+        let refresh_val: Value = serde_json::from_str(&refresh_str).unwrap();
+        assert!(refresh_val.get("ok").is_some(), "refresh failed: {refresh_str}");
+
+        pacer_controller_free(handle);
+        drop(gate);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

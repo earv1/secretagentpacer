@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::config::{MeterConfig, MeterSourceType, PacerConfig};
 use crate::history::UsageHistoryStore;
-use crate::models::{MeterId, ProviderState, UsageSample};
-use crate::providers::UsageProvider;
+use crate::models::{MeterId, ProviderState, UsageSample, UsageSnapshot};
+use crate::providers::{ProviderError, UsageProvider};
 use crate::providers::factory::{ProviderFactory, ProviderFactoryContext};
 use crate::thresholds::Thresholds;
 
@@ -107,12 +107,12 @@ impl MeterStore {
         self.refresh(None, now, force).await;
     }
 
-    pub async fn refresh(
+    pub fn begin_refresh(
         &mut self,
         meter_ids: Option<&HashSet<MeterId>>,
         now: DateTime<Utc>,
         force: bool,
-    ) {
+    ) -> Vec<Arc<dyn UsageProvider>> {
         let mut due: Vec<Arc<dyn UsageProvider>> = Vec::new();
         for meter in &self.meters {
             let id = &meter.id;
@@ -138,21 +138,29 @@ impl MeterStore {
             due.push(provider.clone());
         }
 
-        if due.is_empty() {
-            return;
-        }
-
         for p in &due {
             self.in_flight.insert(p.meter_id().clone());
         }
+        due
+    }
 
-        let results = join_all(due.into_iter().map(|provider| async move {
+    pub async fn execute_refresh_tasks(
+        due: Vec<Arc<dyn UsageProvider>>,
+        now: DateTime<Utc>,
+    ) -> Vec<(MeterId, Result<UsageSnapshot, ProviderError>)> {
+        join_all(due.into_iter().map(|provider| async move {
             let id = provider.meter_id().clone();
             let res = provider.fetch(now).await;
             (id, res)
         }))
-        .await;
+        .await
+    }
 
+    pub fn finish_refresh(
+        &mut self,
+        results: Vec<(MeterId, Result<UsageSnapshot, ProviderError>)>,
+        now: DateTime<Utc>,
+    ) {
         let active_ids: HashSet<MeterId> = self.meters.iter().map(|m| m.id.clone()).collect();
         for (id, res) in results {
             self.in_flight.remove(&id);
@@ -178,6 +186,20 @@ impl MeterStore {
                 }
             }
         }
+    }
+
+    pub async fn refresh(
+        &mut self,
+        meter_ids: Option<&HashSet<MeterId>>,
+        now: DateTime<Utc>,
+        force: bool,
+    ) {
+        let due = self.begin_refresh(meter_ids, now, force);
+        if due.is_empty() {
+            return;
+        }
+        let results = Self::execute_refresh_tasks(due, now).await;
+        self.finish_refresh(results, now);
     }
 }
 

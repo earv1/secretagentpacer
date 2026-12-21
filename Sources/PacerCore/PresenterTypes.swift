@@ -444,7 +444,6 @@ public struct ControllerOutcome: Decodable, Equatable, Sendable {
 public final class RustAppController: @unchecked Sendable {
     private let handle: OpaquePointer
     private let scriptCtx: ScriptHostContext
-    private let lock = NSLock()
 
     public init(
         configPath: URL,
@@ -494,50 +493,36 @@ public final class RustAppController: @unchecked Sendable {
 
     public func snapshot(now: Date = Date()) throws -> UiSnapshot {
         struct Req: Encodable { let now: Date }
-        lock.lock()
-        defer { lock.unlock() }
         return try RustBridge.callHandleJSON(handle, pacer_controller_snapshot, req: Req(now: now))
     }
 
     public func handle(action: UiAction, now: Date = Date()) throws -> ControllerOutcome {
         struct Req: Encodable { let action: UiAction; let now: Date }
-        lock.lock()
-        defer { lock.unlock() }
         return try RustBridge.callHandleJSON(handle, pacer_controller_handle_action, req: Req(action: action, now: now))
     }
 
     public func refresh(plan: RefreshPlan, now: Date = Date()) throws -> UiSnapshot {
         struct Req: Encodable { let plan: RefreshPlan; let now: Date }
-        lock.lock()
-        defer { lock.unlock() }
         return try RustBridge.callHandleJSON(handle, pacer_controller_refresh, req: Req(plan: plan, now: now))
     }
 
     public func reloadConfig(now: Date = Date()) throws -> ControllerOutcome {
         struct Req: Encodable { let now: Date }
-        lock.lock()
-        defer { lock.unlock() }
         return try RustBridge.callHandleJSON(handle, pacer_controller_reload_config, req: Req(now: now))
     }
 
     public func setConfigPath(_ path: URL, now: Date = Date()) throws -> ControllerOutcome {
         struct Req: Encodable { let configPath: String; let now: Date }
-        lock.lock()
-        defer { lock.unlock() }
         return try RustBridge.callHandleJSON(handle, pacer_controller_set_config_path, req: Req(configPath: path.path, now: now))
     }
 
     public func setLoginResult(enabled: Bool, error: String?, now: Date = Date()) throws -> ControllerOutcome {
         struct Req: Encodable { let enabled: Bool; let error: String?; let now: Date }
-        lock.lock()
-        defer { lock.unlock() }
         return try RustBridge.callHandleJSON(handle, pacer_controller_set_login_result, req: Req(enabled: enabled, error: error, now: now))
     }
 
     public func clearBanner(now: Date = Date()) throws -> UiSnapshot {
         struct Req: Encodable { let now: Date }
-        lock.lock()
-        defer { lock.unlock() }
         return try RustBridge.callHandleJSON(handle, pacer_controller_clear_banner, req: Req(now: now))
     }
 
