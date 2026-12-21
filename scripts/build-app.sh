@@ -36,11 +36,13 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 if [[ "$UNIVERSAL" == "true" ]]; then
   echo "Building universal binary (arm64 + x86_64)..."
   swift build --package-path "$ROOT" -c release --arch arm64 --arch x86_64
-  BIN="$ROOT/.build/apple/Products/Release/SecretAgentPacer"
+  BIN_DIR="$(swift build --package-path "$ROOT" -c release --arch arm64 --arch x86_64 --show-bin-path)"
+  BIN="$BIN_DIR/SecretAgentPacer"
 else
   echo "Building release binary..."
   swift build --package-path "$ROOT" -c release
-  BIN="$ROOT/.build/release/SecretAgentPacer"
+  BIN_DIR="$(swift build --package-path "$ROOT" -c release --show-bin-path)"
+  BIN="$BIN_DIR/SecretAgentPacer"
 fi
 
 cp "$BIN" "$APP_BUNDLE/Contents/MacOS/SecretAgentPacer"

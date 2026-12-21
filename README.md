@@ -24,22 +24,30 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 
 ## Quick Start
 
-### Phase 1: Direct Build / Homebrew (Recommended for Full CLI & Built-in Presets)
+### Option 1: Download the DMG (Apple Silicon & Intel, macOS 14+)
 
-Build from source (requires macOS 14+ and Xcode 15+):
+1. Download **`SecretAgentPacer-0.1.0.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
+2. Open the `.dmg` and drag **SecretAgentPacer.app** into **Applications**.
+3. `v0.1.0` is ad-hoc signed (Apple Developer ID notarization coming soon), so if macOS Gatekeeper blocks the first launch, clear quarantine once in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/SecretAgentPacer.app && open /Applications/SecretAgentPacer.app
+```
+
+### Option 2: Install from Source (No Gatekeeper Prompt)
+
+Requires macOS 14+ and Xcode / Swift toolchain:
 
 ```bash
 git clone https://github.com/earv1/secretagentpacer.git
 cd secretagentpacer
-./scripts/build-app.sh --mode direct
-cp -R build/direct/SecretAgentPacer.app /Applications/
-open /Applications/SecretAgentPacer.app
+./scripts/install.sh
 ```
 
-Or build a distributable `.dmg`:
+Or build a universal `.dmg` yourself:
 
 ```bash
-VERSION=0.1.0 ./scripts/package-dmg.sh
+UNIVERSAL=true VERSION=0.1.0 ./scripts/package-dmg.sh
 ```
 
 A Homebrew Cask template is included at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).
