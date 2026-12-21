@@ -71,8 +71,25 @@ if [[ "$MODE" == "appstore" ]]; then
   SDK_VER="$(xcrun --show-sdk-version --sdk macosx 2>/dev/null || true)"
   SDK_BUILD="$(xcrun --show-sdk-build-version --sdk macosx 2>/dev/null || true)"
   OS_BUILD="$(sw_vers -buildVersion 2>/dev/null || true)"
-  DT_XCODE="$(defaults read /Applications/Xcode.app/Contents/Info.plist DTXcode 2>/dev/null || true)"
-  DT_XCODE_BUILD="$(defaults read /Applications/Xcode.app/Contents/Info.plist DTXcodeBuild 2>/dev/null || true)"
+  XCODE_APP="$(cd "${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}/../.." && pwd)"
+  XCODE_SHORT_VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$XCODE_APP/Contents/version.plist" 2>/dev/null || true)"
+  DT_XCODE="$(python3 - "$XCODE_SHORT_VER" <<'PYEOF'
+import sys
+v = (sys.argv[1] if len(sys.argv) > 1 else "").strip()
+parts = [int(p) for p in v.split(".") if p.isdigit()]
+if len(parts) >= 2:
+    major, minor = parts[0], parts[1]
+    patch = parts[2] if len(parts) >= 3 else 0
+    print(f"{major:02d}{minor}{patch}")
+PYEOF
+  )"
+  if [[ -z "$DT_XCODE" ]]; then
+    DT_XCODE="$(defaults read "$XCODE_APP/Contents/Info.plist" DTXcode 2>/dev/null || true)"
+  fi
+  DT_XCODE_BUILD="$(/usr/libexec/PlistBuddy -c "Print :ProductBuildVersion" "$XCODE_APP/Contents/version.plist" 2>/dev/null || true)"
+  if [[ -z "$DT_XCODE_BUILD" ]]; then
+    DT_XCODE_BUILD="$(defaults read "$XCODE_APP/Contents/Info.plist" DTXcodeBuild 2>/dev/null || true)"
+  fi
 
   set_plist_str "DTPlatformName" "macosx"
   set_plist_str "DTPlatformVersion" "$SDK_VER"
@@ -83,6 +100,9 @@ if [[ "$MODE" == "appstore" ]]; then
   set_plist_str "DTXcodeBuild" "$DT_XCODE_BUILD"
   set_plist_str "BuildMachineOSBuild" "$OS_BUILD"
   set_plist_str "DTCompiler" "com.apple.compilers.llvm.clang.1_0"
+  /usr/libexec/PlistBuddy -c "Delete :CFBundleSupportedPlatforms" "$PLIST" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Add :CFBundleSupportedPlatforms array" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleSupportedPlatforms:0 string MacOSX" "$PLIST"
 fi
 
 ENTITLEMENTS="$ROOT/Sources/SecretAgentPacer/Entitlements/Direct.entitlements"
@@ -103,6 +123,7 @@ if [[ "$MODE" == "appstore" ]]; then
   if [[ -n "$PROVISIONING_PROFILE" && -f "$PROVISIONING_PROFILE" ]]; then
     echo "Embedding Mac App Store provisioning profile: $PROVISIONING_PROFILE"
     cp "$PROVISIONING_PROFILE" "$APP_BUNDLE/Contents/embedded.provisionprofile"
+    chmod 644 "$APP_BUNDLE/Contents/embedded.provisionprofile"
     TEMP_ENTITLEMENTS="$(mktemp /tmp/sap-entitlements-XXXXXX.plist)"
     python3 - "$ENTITLEMENTS" "$PROVISIONING_PROFILE" "$TEMP_ENTITLEMENTS" <<'PYEOF'
 import plistlib, subprocess, sys
@@ -194,6 +215,10 @@ EOF
   cp -R "$export_dir/SecretAgentPacer.app" "$APP_BUNDLE"
   rm -rf "$tmp_dir"
 }
+
+# Ensure every file inside the bundle is world-readable so productbuild/App Store validation
+# never rejects the installer package with ITMS-90255 (root-only readable files).
+chmod -R a+rX "$APP_BUNDLE"
 
 if [[ -n "$SIGN_IDENTITY" ]]; then
   if [[ "$SIGN_IDENTITY" == *"Developer ID Application"* ]]; then
