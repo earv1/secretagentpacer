@@ -9,6 +9,7 @@ pub mod command;
 pub mod credentials;
 pub mod demo;
 pub mod file;
+pub mod grafana;
 pub mod http;
 pub mod http_client;
 pub mod process;
