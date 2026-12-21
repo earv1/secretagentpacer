@@ -373,4 +373,332 @@ final class PacerPayloadAndProvidersTests: XCTestCase {
         XCTAssertEqual(geminiSnap.usedPercent, 10.0, accuracy: 0.01)
         XCTAssertEqual(geminiSnap.detail, "Gemini weekly")
     }
+
+    func testGrafanaCustomSQLSchemaValueKindsAndCoalescing() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        let t1ISO = iso.string(from: now.addingTimeInterval(-7_200))
+        let t2ISO = iso.string(from: now.addingTimeInterval(-600))
+        let resetISO = iso.string(from: now.addingTimeInterval(4 * 86_400))
+
+        // Verify all valueKind conversions + clamping.
+        XCTAssertEqual(GrafanaQuotaParser.toUsedPercent(0.25, kind: .remainingFraction), 75.0, accuracy: 0.001)
+        XCTAssertEqual(GrafanaQuotaParser.toUsedPercent(35.0, kind: .remainingPercent), 65.0, accuracy: 0.001)
+        XCTAssertEqual(GrafanaQuotaParser.toUsedPercent(42.5, kind: .usedPercent), 42.5, accuracy: 0.001)
+        XCTAssertEqual(GrafanaQuotaParser.toUsedPercent(0.62, kind: .usedFraction), 62.0, accuracy: 0.001)
+        XCTAssertEqual(GrafanaQuotaParser.toUsedPercent(150.0, kind: .usedPercent), 100.0, accuracy: 0.001)
+        XCTAssertEqual(GrafanaQuotaParser.toUsedPercent(-10.0, kind: .usedPercent), 0.0, accuracy: 0.001)
+
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var count = 0
+            func inc() { lock.lock(); count += 1; lock.unlock() }
+        }
+        let calls = Counter()
+        let sharedSQL = "SELECT sampled_at, service, pct_value, period_kind, resets_at FROM api_usage WHERE sampled_at >= NOW() - INTERVAL '${lookbackDays} days' ORDER BY sampled_at ASC"
+
+        let transport = MockHTTPTransport { req in
+            calls.inc()
+            let bodyObj = try JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any]
+            let queries = bodyObj?["queries"] as? [[String: Any]]
+            let q = queries?.first
+            let ds = q?["datasource"] as? [String: Any]
+            XCTAssertEqual(ds?["uid"] as? String, "pg-analytics")
+            XCTAssertEqual(ds?["type"] as? String, "grafana-postgresql-datasource")
+            XCTAssertEqual(q?["format"] as? String, "table")
+            let sentSQL = q?["rawSql"] as? String ?? ""
+            XCTAssertTrue(sentSQL.contains("INTERVAL '7 days'"))
+            XCTAssertFalse(sentSQL.contains("${lookbackDays}"))
+
+            let payload: [String: Any] = [
+                "results": [
+                    "A": [
+                        "frames": [
+                            [
+                                "schema": [
+                                    "fields": [
+                                        ["name": "sampled_at", "type": "time"],
+                                        ["name": "service", "type": "string"],
+                                        ["name": "pct_value", "type": "number"],
+                                        ["name": "period_kind", "type": "string"],
+                                        ["name": "resets_at", "type": "time"],
+                                    ],
+                                ],
+                                "data": [
+                                    "values": [
+                                        [t1ISO, t2ISO, t1ISO, t2ISO],
+                                        ["tier-a", "tier-a", "tier-b", "tier-b"],
+                                        [18.0, 42.5, 80.0, 65.0],
+                                        ["7d", "7d", "weekly", "weekly"],
+                                        [resetISO, resetISO, resetISO, resetISO],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ]
+            return (try JSONSerialization.data(withJSONObject: payload), 200)
+        }
+
+        let meters = [
+            MeterConfig(
+                id: "tier-a",
+                name: "Tier A",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com",
+                    datasourceUid: "pg-analytics",
+                    datasourceType: "postgres",
+                    rawSql: sharedSQL,
+                    format: .table,
+                    grafanaFields: GrafanaFieldMapping(
+                        timestampColumn: "sampled_at",
+                        valueColumn: "pct_value",
+                        valueKind: .usedPercent,
+                        resetTimeColumn: "resets_at",
+                        labelColumn: "service",
+                        windowKindColumn: "period_kind",
+                        filterColumn: "service",
+                        filterValue: "tier-a"
+                    ),
+                    lookbackDays: 7
+                )
+            ),
+            MeterConfig(
+                id: "tier-b",
+                name: "Tier B",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com/",
+                    datasourceUid: "pg-analytics",
+                    datasourceType: "postgresql",
+                    rawSql: sharedSQL,
+                    format: .table,
+                    grafanaFields: GrafanaFieldMapping(
+                        timestampColumn: "sampled_at",
+                        valueColumn: "pct_value",
+                        valueKind: .remainingPercent,
+                        resetTimeColumn: "resets_at",
+                        labelColumn: "service",
+                        windowKindColumn: "period_kind",
+                        filterColumn: "service",
+                        filterValue: "tier-b"
+                    ),
+                    lookbackDays: 7
+                )
+            ),
+        ]
+
+        let ctx = ProviderFactoryContext(transport: transport)
+        let providers = ProviderFactory.default.makeProviders(for: meters, context: ctx)
+        let snapA = try await providers["tier-a"]!.fetch(now: now)
+        let snapB = try await providers["tier-b"]!.fetch(now: now)
+
+        // Both meters share the same datasource + rawSql and coalesce into 1 HTTP call.
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(snapA.usedPercent, 42.5, accuracy: 0.01)
+        XCTAssertEqual(snapA.windowSeconds, 604_800)
+        XCTAssertEqual(snapA.detail, "tier-a")
+        XCTAssertEqual(snapA.historicalSamples.count, 2)
+        XCTAssertEqual(snapB.usedPercent, 35.0, accuracy: 0.01)
+        XCTAssertEqual(snapB.windowSeconds, 604_800)
+        XCTAssertEqual(snapB.historicalSamples.count, 2)
+    }
+
+    func testGrafanaPrometheusTimeSeriesFramesAndMetricLabels() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let t1Ms = (now.addingTimeInterval(-3_600).timeIntervalSince1970) * 1000.0
+        let t2Ms = (now.addingTimeInterval(-1_800).timeIntervalSince1970) * 1000.0
+        let t3Ms = (now.addingTimeInterval(-300).timeIntervalSince1970) * 1000.0
+
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var count = 0
+            func inc() { lock.lock(); count += 1; lock.unlock() }
+        }
+        let calls = Counter()
+        let sharedExpr = "ai_quota_remaining_percent"
+        let distinctExpr = "custom_budget_used_ratio"
+
+        let transport = MockHTTPTransport { req in
+            calls.inc()
+            let bodyObj = try JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any]
+            let queries = bodyObj?["queries"] as? [[String: Any]]
+            let q = queries?.first
+            let ds = q?["datasource"] as? [String: Any]
+            XCTAssertEqual(ds?["type"] as? String, "prometheus")
+            XCTAssertEqual(q?["range"] as? Bool, true)
+            XCTAssertEqual(q?["instant"] as? Bool, false)
+            XCTAssertEqual(q?["format"] as? String, "time_series")
+            let expr = q?["expr"] as? String
+
+            if expr == distinctExpr {
+                let payload: [String: Any] = [
+                    "results": [
+                        "A": [
+                            "frames": [
+                                [
+                                    "schema": [
+                                        "name": "custom_budget_used_ratio",
+                                        "fields": [
+                                            ["name": "Time", "type": "time"],
+                                            ["name": "Value", "type": "number"],
+                                        ],
+                                    ],
+                                    "data": [
+                                        "values": [
+                                            [t1Ms, t3Ms],
+                                            [0.20, 0.45],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ]
+                return (try JSONSerialization.data(withJSONObject: payload), 200)
+            }
+
+            let payload: [String: Any] = [
+                "results": [
+                    "A": [
+                        "frames": [
+                            [
+                                "schema": [
+                                    "name": "ai_quota_remaining_percent",
+                                    "fields": [
+                                        ["name": "Time", "type": "time"],
+                                        [
+                                            "name": "Value",
+                                            "type": "number",
+                                            "labels": ["provider": "anthropic", "window": "weekly"],
+                                            "config": ["displayNameFromDS": "anthropic-weekly"],
+                                        ],
+                                    ],
+                                ],
+                                "data": [
+                                    "values": [
+                                        [t1Ms, t2Ms, t3Ms],
+                                        [80.0, NSNull(), 60.0],
+                                    ],
+                                ],
+                            ],
+                            [
+                                "schema": [
+                                    "name": "ai_quota_remaining_percent",
+                                    "fields": [
+                                        ["name": "Time", "type": "time"],
+                                        [
+                                            "name": "Value",
+                                            "type": "number",
+                                            "labels": ["provider": "anthropic", "window": "5h"],
+                                            "config": ["displayNameFromDS": "anthropic-5h"],
+                                        ],
+                                    ],
+                                ],
+                                "data": [
+                                    "values": [
+                                        [t1Ms, t3Ms],
+                                        [90.0, 75.0],
+                                    ],
+                                ],
+                            ],
+                            [
+                                "schema": [
+                                    "name": "ai_quota_remaining_percent",
+                                    "fields": [
+                                        ["name": "Time", "type": "time"],
+                                        [
+                                            "name": "Value",
+                                            "type": "number",
+                                            "labels": ["provider": "openai", "window": "weekly"],
+                                        ],
+                                    ],
+                                ],
+                                "data": [
+                                    "values": [
+                                        [t1Ms, t3Ms],
+                                        [95.0, 88.0],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ]
+            return (try JSONSerialization.data(withJSONObject: payload), 200)
+        }
+
+        let meters = [
+            MeterConfig(
+                id: "prom-anthropic",
+                name: "Anthropic",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com",
+                    datasourceUid: "prom-1",
+                    expr: sharedExpr,
+                    grafanaFields: GrafanaFieldMapping(
+                        valueKind: .remainingPercent,
+                        labelColumn: "window",
+                        windowKindColumn: "window",
+                        metricLabels: ["provider": "anthropic"]
+                    )
+                )
+            ),
+            MeterConfig(
+                id: "prom-openai",
+                name: "OpenAI",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com",
+                    datasourceUid: "prom-1",
+                    datasourceType: "prometheus",
+                    expr: sharedExpr,
+                    format: .timeSeries,
+                    grafanaFields: GrafanaFieldMapping(
+                        valueKind: .remainingPercent,
+                        metricLabels: ["provider": "openai"],
+                        fixedWindowSeconds: 604_800
+                    )
+                )
+            ),
+            MeterConfig(
+                id: "prom-budget",
+                name: "Budget",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com",
+                    datasourceUid: "prom-1",
+                    expr: distinctExpr,
+                    grafanaFields: GrafanaFieldMapping(
+                        valueKind: .usedFraction,
+                        fixedWindowSeconds: 86_400
+                    )
+                )
+            ),
+        ]
+
+        let ctx = ProviderFactoryContext(transport: transport)
+        let providers = ProviderFactory.default.makeProviders(for: meters, context: ctx)
+        let anth = try await providers["prom-anthropic"]!.fetch(now: now)
+        let oai = try await providers["prom-openai"]!.fetch(now: now)
+        let budget = try await providers["prom-budget"]!.fetch(now: now)
+
+        // First two meters coalesce into 1 HTTP call; third meter has a different expr so triggers a 2nd call.
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(anth.usedPercent, 40.0, accuracy: 0.01)
+        XCTAssertEqual(anth.windowSeconds, 604_800)
+        XCTAssertEqual(anth.detail, "weekly")
+        XCTAssertEqual(anth.others.count, 1)
+        XCTAssertEqual(anth.others[0].label, "5h")
+        XCTAssertEqual(anth.others[0].usedPercent, 25.0, accuracy: 0.01)
+        XCTAssertEqual(anth.historicalSamples.count, 2) // NSNull gap skipped
+        XCTAssertEqual(oai.usedPercent, 12.0, accuracy: 0.01)
+        XCTAssertEqual(oai.windowSeconds, 604_800)
+        XCTAssertEqual(budget.usedPercent, 45.0, accuracy: 0.01)
+        XCTAssertEqual(budget.windowSeconds, 86_400)
+    }
 }

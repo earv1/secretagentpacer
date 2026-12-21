@@ -159,4 +159,99 @@ final class PacerConfigTests: XCTestCase {
         let issues = invalid.validate(sandboxed: false)
         XCTAssertEqual(issues.count, 4)
     }
+
+    func testGenericGrafanaConfigValidationAndSecretRejection() throws {
+        let genericJSON = """
+        {
+          "version": 1,
+          "enabled": true,
+          "demoMode": false,
+          "meters": [
+            {
+              "id": "sql-budget",
+              "name": "SQL API Budget",
+              "source": {
+                "type": "grafana",
+                "url": "https://grafana.example.com",
+                "datasourceUid": "pg-main",
+                "datasourceType": "postgres",
+                "rawSql": "SELECT sampled_at, service, pct_used, resets_at FROM api_quotas WHERE sampled_at >= '${from}' ORDER BY sampled_at ASC",
+                "format": "table",
+                "grafanaFields": {
+                  "timestampColumn": "sampled_at",
+                  "valueColumn": "pct_used",
+                  "valueKind": "usedPercent",
+                  "resetTimeColumn": "resets_at",
+                  "labelColumn": "service",
+                  "filterColumn": "service",
+                  "filterValue": "llm-gateway",
+                  "fixedWindowSeconds": 604800
+                },
+                "auth": {
+                  "tokenFile": "~/.config/secretagentpacer/tokens/grafana"
+                }
+              }
+            },
+            {
+              "id": "prom-quota",
+              "name": "Prometheus Quota",
+              "source": {
+                "type": "grafana",
+                "url": "https://grafana.example.com",
+                "datasourceUid": "prom-main",
+                "datasourceType": "prometheus",
+                "expr": "llm_quota_remaining_percent{env=\\"prod\\"}",
+                "format": "time_series",
+                "grafanaFields": {
+                  "valueKind": "remainingPercent",
+                  "metricLabels": { "provider": "anthropic" },
+                  "windowKindColumn": "window",
+                  "fixedWindowSeconds": 604800
+                },
+                "auth": {
+                  "keychainAccount": "grafana-sa-token"
+                }
+              }
+            }
+          ]
+        }
+        """
+        let cfg = try PacerConfig.parse(data: Data(genericJSON.utf8))
+        XCTAssertTrue(cfg.validate(sandboxed: false).isEmpty)
+        XCTAssertTrue(cfg.validate(sandboxed: true).isEmpty)
+        XCTAssertEqual(cfg.meters[0].source.grafanaFields?.valueKind, .usedPercent)
+        XCTAssertEqual(cfg.meters[1].source.format, .timeSeries)
+        XCTAssertEqual(cfg.meters[1].source.grafanaFields?.metricLabels?["provider"], "anthropic")
+
+        // Reject both rawSql and expr on the same meter, and non-positive fixedWindowSeconds.
+        let conflicting = PacerConfig(meters: [
+            MeterConfig(
+                id: "conflict",
+                name: "Conflict",
+                source: MeterSourceConfig(
+                    type: .grafana,
+                    url: "https://grafana.example.com",
+                    datasourceUid: "ds-1",
+                    rawSql: "SELECT 1",
+                    expr: "up",
+                    grafanaFields: GrafanaFieldMapping(fixedWindowSeconds: 0)
+                )
+            ),
+        ])
+        let issues = conflicting.validate(sandboxed: false)
+        XCTAssertEqual(issues.count, 2)
+
+        // Still strictly rejects inline Grafana service account tokens inside custom query fields.
+        let inlineSecretPayloads = [
+            #"{"version":1,"meters":[{"id":"g","name":"G","source":{"type":"grafana","url":"https://grafana.example.com","datasourceUid":"ds","rawSql":"glsa_abcdefghijklmnop1234"}}]}"#,
+            #"{"version":1,"meters":[{"id":"g","name":"G","source":{"type":"grafana","url":"https://grafana.example.com","datasourceUid":"ds","expr":"Bearer supersecrettoken"}}]}"#,
+        ]
+        for json in inlineSecretPayloads {
+            XCTAssertThrowsError(try PacerConfig.parse(data: Data(json.utf8))) { err in
+                guard case ConfigError.secretNotAllowed = err else {
+                    return XCTFail("Expected secretNotAllowed for \(json), got \(err)")
+                }
+            }
+        }
+    }
 }

@@ -21,7 +21,7 @@ Humans are notoriously bad at eyeballing resetting token budgets. Burn too fast 
 1. **Menu Bar Micro-Bars (Always in Your Peripheral Vision)** — I install a compact set of color-coded vertical bars in your macOS menu bar, one per meter: **green** when you have comfortable headroom, **amber** when you are cruising right on pace, **red** when your current burn rate will empty the tank early, and **grey** if a feed goes offline.
 2. **Break-Even Burn-Down Pace Graphs** — Click my menu bar icon to inspect each meter's full **100% → 0%** burn-down curve plotted against a dashed **even-pace diagonal**. I record **30-minute measurement dots**, fit a **least-squares average burn trend line**, and project either your expected leftover quota at reset or the exact countdown until you hit `0%` (stopping cleanly once depleted or reset).
 3. **Short-Window & Secondary Limits** — Hourly burst caps (like `5h` windows), per-model sub-quotas, and exact reset countdowns appear cleanly right beneath each graph.
-4. **Universal JSON Engine + One-Click Agent Setup (`⌘P`)** — Unlike fragile single-vendor scrapers, I ingest any resetting quota over `http`, local `file`, `command`, or sandboxed `script` connectors — plus built-in `claude` and `codex` presets. Click **Copy Agent Setup Prompt**, paste it into Claude Code, Codex, or `pi`, and let your own coding agent wire up all your meters in ~30 seconds.
+4. **Universal JSON Engine + One-Click Agent Setup (`⌘P`)** — Unlike fragile single-vendor scrapers, I ingest any resetting quota over `http`, `grafana`, local `file`, `command`, or sandboxed `script` connectors — plus built-in `claude` and `codex` presets. Click **Copy Agent Setup Prompt**, paste it into Claude Code, Codex, or `pi`, and let your own coding agent wire up all your meters in ~30 seconds.
 5. **Local-First & Zero-Secrets Security Protocol** — Zero telemetry, zero cloud accounts, and zero tolerance for raw secrets: any API key, Bearer token, cookie, or JWT pasted into `config.json` is strictly rejected. Credentials stay safely in `chmod 600` token files, macOS Keychain, or environment variables.
 
 ## Visual Telemetry (Dark & Light Mode)
@@ -34,9 +34,9 @@ Humans are notoriously bad at eyeballing resetting token budgets. Burn too fast 
 
 - **Claude Code** — built-in `claude` preset (7-day, 5-hour, and per-model quotas; Direct / Homebrew build)
 - **OpenAI Codex / ChatGPT** — built-in `codex` preset (weekly and 5-hour usage limits; Direct / Homebrew build)
-- **Antigravity (`agy`) / Gemini** — via `http`, `command`, `file`, or sandboxed `script` connectors
-- **`pi` coding agent** — via local `file`, `command`, or sandboxed `script` connectors
-- **Any Custom AI Agent or API Budget** — connect any resetting quota or rate limit via `http`, `file`, `command`, or `script` using **Copy Agent Setup Prompt** (`⌘P`)
+- **Antigravity (`agy`) / Gemini** — via `http`, `grafana`, `command`, `file`, or sandboxed `script` connectors
+- **`pi` coding agent** — via local `file`, `command`, `grafana`, or sandboxed `script` connectors
+- **Any Custom AI Agent or API Budget** — connect any resetting quota or rate limit via `http`, `grafana`, `file`, `command`, or `script` using **Copy Agent Setup Prompt** (`⌘P`)
 - ***More built-in agent presets coming soon*** *(Cursor, GitHub Copilot, Windsurf, OpenRouter, and more — PRs welcome!)*
 
 ## Capabilities & Specs
@@ -45,6 +45,7 @@ Humans are notoriously bad at eyeballing resetting token budgets. Burn too fast 
 - **Menu bar micro-bars**: Color-coded vertical bars (`green` comfortable, `amber` on pace up to 100% projected, `red` projected > 100% or used >= 90%, `grey` stale/error).
 - **Universal JSON connectors**:
   - `http` — Poll any HTTP/HTTPS JSON endpoint with optional JSONPath `extract` mapping and parallel history arrays.
+  - `grafana` — Query any Grafana datasource (PostgreSQL/TimescaleDB, Prometheus, InfluxDB, etc.) via `/api/ds/query` with custom SQL or PromQL and configurable column/frame mappings (works in both Direct and Mac App Store Sandbox builds; coalesces shared queries).
   - `file` — Read any local `PacerPayload` JSON file written by cron/launchd/background jobs.
   - `command` — Run any local CLI or script (Direct build) that prints a `PacerPayload` JSON object.
   - `script` — Run user-installed executable scripts via `NSUserUnixTask` inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` (works inside the Mac App Store sandbox!).
@@ -130,7 +131,7 @@ See [`docs/CONNECTORS.md`](docs/CONNECTORS.md) for all connector options, JSONPa
 
 SecretAgentPacer also supports a fully App-Store-compliant sandboxed build (`AppStore.entitlements`):
 - Launches in **Demo Mode** on first run (instant burn-down graphs with zero credentials required).
-- Supports `http` (with macOS Keychain or user-selected token files), `file` (via security-scoped folder bookmark), and `script` (via Apple's `NSUserUnixTask` in `~/Library/Application Scripts/com.earv1.SecretAgentPacer/`).
+- Supports `http` and `grafana` (with macOS Keychain or user-selected token files), `file` (via security-scoped folder bookmark), and `script` (via Apple's `NSUserUnixTask` in `~/Library/Application Scripts/com.earv1.SecretAgentPacer/`).
 
 See [`docs/APP_STORE.md`](docs/APP_STORE.md) for build and App Store submission details, and [`docs/PRIVACY.md`](docs/PRIVACY.md) for the privacy policy (zero data collection).
 

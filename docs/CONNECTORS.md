@@ -51,6 +51,7 @@ Timestamps (`resetsAt`, `observedAt`, `history[].timestamp`) accept ISO-8601 str
 | Type | Direct Build | Mac App Store Sandbox | Description |
 | --- | :---: | :---: | --- |
 | `http` | Yes | Yes | Poll HTTP/HTTPS JSON endpoint directly or via `extract` JSONPath mapping |
+| `grafana` | Yes | Yes | Query any Grafana datasource (PostgreSQL/TimescaleDB, Prometheus, InfluxDB, etc.) via `/api/ds/query` with custom SQL or PromQL and field mappings |
 | `file` | Yes | Yes (within authorized folder) | Read a `PacerPayload` JSON file from disk |
 | `script` | Yes | Yes (`NSUserUnixTask`) | Run an executable inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` |
 | `command` | Yes | No | Run any local command/script and parse stdout as `PacerPayload` |
@@ -82,3 +83,82 @@ When an API doesn't return `PacerPayload` directly, map fields using dot/bracket
 ```
 
 For time-series APIs (such as Prometheus or custom endpoints), also set `historyTimestamps`, `historyValues`, and optionally `historyValuesAreRemaining: true` and `percentScale: 100`.
+
+## Grafana Datasource Connector (`type: "grafana"`)
+
+Query any Grafana datasource (PostgreSQL/TimescaleDB, Prometheus, InfluxDB, MySQL, etc.) through Grafana's `/api/ds/query` API. Multiple meters sharing the same Grafana URL, datasource, query, and auth automatically coalesce into a single HTTP request per refresh cycle.
+
+### PostgreSQL / TimescaleDB Example (Custom SQL Table)
+
+```json
+{
+  "id": "api-budget",
+  "name": "API Weekly Budget",
+  "source": {
+    "type": "grafana",
+    "url": "https://grafana.example.com",
+    "datasourceUid": "pg-metrics",
+    "datasourceType": "postgres",
+    "rawSql": "SELECT sampled_at, service, used_percent, period_kind, resets_at FROM api_quota_metrics WHERE sampled_at >= '${from}' ORDER BY sampled_at ASC",
+    "format": "table",
+    "lookbackDays": 7,
+    "grafanaFields": {
+      "timestampColumn": "sampled_at",
+      "valueColumn": "used_percent",
+      "valueKind": "usedPercent",
+      "resetTimeColumn": "resets_at",
+      "labelColumn": "service",
+      "windowKindColumn": "period_kind",
+      "filterColumn": "service",
+      "filterValue": "llm-gateway"
+    },
+    "auth": {
+      "tokenFile": "~/.config/secretagentpacer/tokens/grafana"
+    }
+  }
+}
+```
+
+### Prometheus Example (PromQL Time-Series)
+
+```json
+{
+  "id": "claude-prom",
+  "name": "Claude Weekly",
+  "source": {
+    "type": "grafana",
+    "url": "https://grafana.example.com",
+    "datasourceUid": "prometheus-main",
+    "datasourceType": "prometheus",
+    "expr": "ai_quota_remaining_percent{env=\"prod\"}",
+    "format": "time_series",
+    "lookbackDays": 7,
+    "grafanaFields": {
+      "valueKind": "remainingPercent",
+      "metricLabels": { "provider": "anthropic" },
+      "labelColumn": "window",
+      "windowKindColumn": "window",
+      "fixedWindowSeconds": 604800
+    },
+    "auth": {
+      "keychainAccount": "grafana-service-account"
+    }
+  }
+}
+```
+
+### Grafana Connector Reference
+
+- `datasourceUid` (required): Grafana datasource UID.
+- `datasourceType` (optional): Friendly alias (`postgres`, `prometheus`, `influxdb`, `mysql`, `mssql`, `loki`) or full Grafana plugin ID (defaults to `grafana-postgresql-datasource` for SQL and `prometheus` for `expr`).
+- `rawSql` (optional): Custom SQL query template. Supports `${from}`, `${to}` (ISO-8601 UTC), `${fromEpoch}`, `${toEpoch}`, `${lookbackDays}`, and native Grafana macros such as `$__timeFilter(ts)`.
+- `expr` (optional): PromQL, Flux, or generic query expression (mutually exclusive with `rawSql`).
+- `format` (optional): `"table"` (default for SQL) or `"time_series"` (default for `expr`).
+- `grafanaFields` (optional):
+  - `timestampColumn` / `valueColumn`: Column or field names (auto-detected if omitted).
+  - `valueKind`: `"usedPercent"` (default for custom queries), `"usedFraction"`, `"remainingPercent"`, or `"remainingFraction"`.
+  - `resetTimeColumn`, `labelColumn`, `groupColumn`, `windowKindColumn`: Optional columns (SQL) or metric labels (time-series) for reset times, sub-window grouping (`others`), and window duration.
+  - `filterColumn` + `filterValue` / `filterPrefix`: Client-side row/label filtering so multiple meters can share one coalesced query.
+  - `metricLabels`: Key/value label matcher for Prometheus / time-series frames.
+  - `fixedWindowSeconds`: Static fallback window duration in seconds (e.g. `604800` for 7 days).
+- `auth`: Must use `tokenFile`, `keychainAccount`, or `env` (inline Grafana `glsa_` tokens are strictly rejected).

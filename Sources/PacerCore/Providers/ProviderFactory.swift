@@ -29,6 +29,9 @@ final class GrafanaClientPool: @unchecked Sendable {
         var datasourceUid: String
         var datasourceType: String
         var table: String
+        var rawSql: String?
+        var expr: String?
+        var format: GrafanaQueryFormat?
         var auth: HTTPAuthConfig?
         var timeoutSeconds: TimeInterval
     }
@@ -83,6 +86,9 @@ public struct ProviderFactoryContext: Sendable {
                                 datasourceUid: String,
                                 datasourceType: String,
                                 table: String,
+                                rawSql: String? = nil,
+                                expr: String? = nil,
+                                format: GrafanaQueryFormat? = nil,
                                 auth: HTTPAuthConfig?,
                                 timeoutSeconds: TimeInterval) -> CoalescingGrafanaClient {
         let normalizedURL = HTTPGrafanaClient.normalizeBaseURL(baseURL)
@@ -91,6 +97,9 @@ public struct ProviderFactoryContext: Sendable {
             datasourceUid: datasourceUid,
             datasourceType: datasourceType,
             table: table,
+            rawSql: rawSql,
+            expr: expr,
+            format: format,
             auth: auth,
             timeoutSeconds: timeoutSeconds
         )
@@ -100,6 +109,9 @@ public struct ProviderFactoryContext: Sendable {
                 datasourceUid: datasourceUid,
                 datasourceType: datasourceType,
                 table: table,
+                rawSql: rawSql,
+                expr: expr,
+                format: format,
                 auth: auth,
                 timeoutSeconds: timeoutSeconds,
                 baseDir: configBaseDir,

@@ -160,6 +160,78 @@ public struct HTTPExtractConfig: Codable, Equatable, Sendable {
     }
 }
 
+/// How to interpret numeric usage values returned by a Grafana query.
+public enum GrafanaValueKind: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
+    /// 0.0...1.0 remaining quota (usedPercent = (1 - value) * 100)
+    case remainingFraction
+    /// 0...100 remaining quota percentage (usedPercent = 100 - value)
+    case remainingPercent
+    /// 0...100 used quota percentage (usedPercent = value)
+    case usedPercent
+    /// 0.0...1.0 used quota fraction (usedPercent = value * 100)
+    case usedFraction
+}
+
+/// Grafana `/api/ds/query` response format.
+public enum GrafanaQueryFormat: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
+    case table
+    case timeSeries = "time_series"
+}
+
+/// Optional column / frame mapping for custom Grafana SQL or time-series queries.
+public struct GrafanaFieldMapping: Codable, Equatable, Hashable, Sendable {
+    /// Column/field name for sample timestamps (ISO-8601, Unix epoch seconds, or epoch ms).
+    public var timestampColumn: String?
+    /// Column/field name for usage values.
+    public var valueColumn: String?
+    /// How to interpret values in `valueColumn` (default: `usedPercent` for custom queries, `remainingFraction` in legacy mode).
+    public var valueKind: GrafanaValueKind?
+    /// Optional column/label name for reset timestamps (ISO-8601, Unix epoch seconds, or epoch ms).
+    public var resetTimeColumn: String?
+    /// Optional column/label name for series/bucket display label & grouping (enables `detail` + `others`).
+    public var labelColumn: String?
+    /// Optional column name for human-readable group prefix.
+    public var groupColumn: String?
+    /// Optional column/label name for window duration/kind (e.g. `"weekly"`, `"5h"`, `"7d"`, `"604800s"`).
+    public var windowKindColumn: String?
+    /// Optional column (SQL table) or metric label (time-series) used to filter rows/series.
+    public var filterColumn: String?
+    /// Exact value to match in `filterColumn`.
+    public var filterValue: String?
+    /// Prefix to match in `filterColumn`.
+    public var filterPrefix: String?
+    /// Optional metric label key/value pairs to match on Prometheus / time-series frames.
+    public var metricLabels: [String: String]?
+    /// Static fallback window duration in seconds (e.g. `604800` for 7d) when the query does not return a window column.
+    public var fixedWindowSeconds: TimeInterval?
+
+    public init(timestampColumn: String? = nil,
+                valueColumn: String? = nil,
+                valueKind: GrafanaValueKind? = nil,
+                resetTimeColumn: String? = nil,
+                labelColumn: String? = nil,
+                groupColumn: String? = nil,
+                windowKindColumn: String? = nil,
+                filterColumn: String? = nil,
+                filterValue: String? = nil,
+                filterPrefix: String? = nil,
+                metricLabels: [String: String]? = nil,
+                fixedWindowSeconds: TimeInterval? = nil) {
+        self.timestampColumn = timestampColumn
+        self.valueColumn = valueColumn
+        self.valueKind = valueKind
+        self.resetTimeColumn = resetTimeColumn
+        self.labelColumn = labelColumn
+        self.groupColumn = groupColumn
+        self.windowKindColumn = windowKindColumn
+        self.filterColumn = filterColumn
+        self.filterValue = filterValue
+        self.filterPrefix = filterPrefix
+        self.metricLabels = metricLabels
+        self.fixedWindowSeconds = fixedWindowSeconds
+    }
+}
+
 public enum MeterSourceType: String, Codable, Equatable, Sendable, CaseIterable {
     case claude
     case codex
@@ -206,6 +278,10 @@ public struct MeterSourceConfig: Codable, Equatable, Sendable {
     public var table: String?
     public var bucketPrefix: String?
     public var bucketId: String?
+    public var rawSql: String?
+    public var expr: String?
+    public var format: GrafanaQueryFormat?
+    public var grafanaFields: GrafanaFieldMapping?
     public var lookbackDays: Int?
     public var staleNoteMinutes: Double?
 
@@ -236,6 +312,10 @@ public struct MeterSourceConfig: Codable, Equatable, Sendable {
                 table: String? = nil,
                 bucketPrefix: String? = nil,
                 bucketId: String? = nil,
+                rawSql: String? = nil,
+                expr: String? = nil,
+                format: GrafanaQueryFormat? = nil,
+                grafanaFields: GrafanaFieldMapping? = nil,
                 lookbackDays: Int? = nil,
                 staleNoteMinutes: Double? = nil,
                 profile: String? = nil,
@@ -261,6 +341,10 @@ public struct MeterSourceConfig: Codable, Equatable, Sendable {
         self.table = table
         self.bucketPrefix = bucketPrefix
         self.bucketId = bucketId
+        self.rawSql = rawSql
+        self.expr = expr
+        self.format = format
+        self.grafanaFields = grafanaFields
         self.lookbackDays = lookbackDays
         self.staleNoteMinutes = staleNoteMinutes
         self.profile = profile
@@ -562,14 +646,25 @@ public struct PacerConfig: Codable, Equatable, Sendable {
                 if uid.isEmpty {
                     issues.append("Meter \"\(rawID)\" source.datasourceUid must not be empty")
                 }
-                let prefix = src.bucketPrefix?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let exactID = src.bucketId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if prefix.isEmpty && exactID.isEmpty {
-                    issues.append("Meter \"\(rawID)\" must set source.bucketPrefix or source.bucketId")
+                let rawSql = src.rawSql?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let expr = src.expr?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !rawSql.isEmpty && !expr.isEmpty {
+                    issues.append("Meter \"\(rawID)\" cannot set both source.rawSql and source.expr")
                 }
-                if let rawTable = src.table?.trimmingCharacters(in: .whitespacesAndNewlines), !rawTable.isEmpty,
-                   !GrafanaProvider.isSafeSQLIdentifier(rawTable) {
-                    issues.append("Meter \"\(rawID)\" source.table must be a valid SQL identifier (letters, digits, underscores, dots)")
+                let isCustomQuery = !rawSql.isEmpty || !expr.isEmpty
+                if !isCustomQuery {
+                    let prefix = src.bucketPrefix?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let exactID = src.bucketId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if prefix.isEmpty && exactID.isEmpty {
+                        issues.append("Meter \"\(rawID)\" must set source.rawSql, source.expr, source.bucketPrefix, or source.bucketId")
+                    }
+                    if let rawTable = src.table?.trimmingCharacters(in: .whitespacesAndNewlines), !rawTable.isEmpty,
+                       !GrafanaProvider.isSafeSQLIdentifier(rawTable) {
+                        issues.append("Meter \"\(rawID)\" source.table must be a valid SQL identifier (letters, digits, underscores, dots)")
+                    }
+                }
+                if let fixedWindow = src.grafanaFields?.fixedWindowSeconds, fixedWindow <= 0 {
+                    issues.append("Meter \"\(rawID)\" source.grafanaFields.fixedWindowSeconds must be > 0")
                 }
                 if let days = src.lookbackDays, (days < 1 || days > 30) {
                     issues.append("Meter \"\(rawID)\" source.lookbackDays must be between 1 and 30")
@@ -755,10 +850,31 @@ public struct PacerConfig: Codable, Equatable, Sendable {
                       "script": { "type": "string", "description": "Filename inside ~/Library/Application Scripts/com.earv1.SecretAgentPacer/" },
                       "arguments": { "type": "array", "items": { "type": "string" } },
                       "datasourceUid": { "type": "string", "description": "Grafana datasource UID for type=grafana" },
-                      "datasourceType": { "type": "string", "default": "grafana-postgresql-datasource" },
-                      "table": { "type": "string", "default": "quota_snapshots" },
-                      "bucketPrefix": { "type": "string", "description": "Filter Grafana quota_snapshots by bucket_id prefix (e.g. 'codex-', 'gemini-')" },
-                      "bucketId": { "type": "string", "description": "Exact bucket_id to match in Grafana quota_snapshots" },
+                      "datasourceType": { "type": "string", "description": "Grafana datasource type (e.g. 'postgres', 'prometheus', 'influxdb', 'grafana-postgresql-datasource')" },
+                      "rawSql": { "type": "string", "description": "Custom SQL query template for SQL datasources (supports ${from}, ${to}, ${fromEpoch}, ${toEpoch}, ${lookbackDays}, and Grafana $__timeFilter macros)" },
+                      "expr": { "type": "string", "description": "PromQL, Flux, or generic query expression for time-series datasources" },
+                      "format": { "enum": ["table", "time_series"], "description": "Grafana query response format (defaults to 'table' for SQL and 'time_series' for expr)" },
+                      "grafanaFields": {
+                        "type": "object",
+                        "description": "Column and frame field mapping for custom Grafana queries",
+                        "properties": {
+                          "timestampColumn": { "type": "string" },
+                          "valueColumn": { "type": "string" },
+                          "valueKind": { "enum": ["remainingFraction", "remainingPercent", "usedPercent", "usedFraction"] },
+                          "resetTimeColumn": { "type": "string" },
+                          "labelColumn": { "type": "string" },
+                          "groupColumn": { "type": "string" },
+                          "windowKindColumn": { "type": "string" },
+                          "filterColumn": { "type": "string" },
+                          "filterValue": { "type": "string" },
+                          "filterPrefix": { "type": "string" },
+                          "metricLabels": { "type": "object", "additionalProperties": { "type": "string" } },
+                          "fixedWindowSeconds": { "type": "number", "exclusiveMinimum": 0 }
+                        }
+                      },
+                      "table": { "type": "string", "description": "SQL table name for default table query mode" },
+                      "bucketPrefix": { "type": "string", "description": "Filter rows/series by bucket/label prefix" },
+                      "bucketId": { "type": "string", "description": "Exact bucket/label ID to match" },
                       "lookbackDays": { "type": "integer", "minimum": 1, "maximum": 30, "default": 8 },
                       "staleNoteMinutes": { "type": "number", "minimum": 0, "default": 45 },
                       "profile": { "enum": ["onPace", "ahead", "heavy"] },
