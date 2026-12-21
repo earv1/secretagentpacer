@@ -86,17 +86,18 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          .\target\release\SecretAgentPacer.exe --version
+          $p1 = Start-Process -FilePath .\target\release\SecretAgentPacer.exe -ArgumentList "--version" -Wait -PassThru
+          if ($p1.ExitCode -ne 0) { throw "SecretAgentPacer.exe --version exited with $($p1.ExitCode)" }
           .\target\release\pacer.exe --version
           $schema = .\target\release\pacer.exe --schema | Out-String
           $null = $schema | ConvertFrom-Json
           .\target\release\pacer.exe --validate-config --config packaging/examples/universal-http-file-command.json
           $previewDir = Join-Path $env:TEMP "win-ci-preview"
           New-Item -ItemType Directory -Force -Path $previewDir | Out-Null
-          .\target\release\SecretAgentPacer.exe --render-preview $previewDir
+          $p2 = Start-Process -FilePath .\target\release\SecretAgentPacer.exe -ArgumentList @("--render-preview", $previewDir) -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw "SecretAgentPacer.exe --render-preview exited with $($p2.ExitCode)" }
           if ((Get-Item (Join-Path $previewDir "preview-dark.png")).Length -le 5000) { throw "preview-dark.png missing or too small" }
           if ((Get-Item (Join-Path $previewDir "preview-light.png")).Length -le 5000) { throw "preview-light.png missing or too small" }
-
       - name: Package Windows zip
         shell: pwsh
         run: |
