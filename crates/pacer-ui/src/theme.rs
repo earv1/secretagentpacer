@@ -33,6 +33,7 @@ pub struct ThemePalette {
     pub tag_bg: Color,
     pub grid_line: Color,
     pub zero_grid_line: Color,
+    pub day_divider: Color,
     pub diagonal_line: Color,
 }
 
@@ -82,10 +83,11 @@ impl ThemePalette {
                 hover_bg: rgba(0x0A, 0x84, 0xFF, 0.85),
                 hover_text: rgb(255, 255, 255),
                 dot_border: rgba(255, 255, 255, 0.92),
-                pill_surface: rgba(0x1E, 0x1E, 0x21, 0.88),
+                pill_surface: rgba(0x32, 0x32, 0x32, 0.86),
                 tag_bg: rgba(255, 255, 255, 0.08),
                 grid_line: rgba(255, 255, 255, 0.08),
                 zero_grid_line: rgba(255, 255, 255, 0.13),
+                day_divider: rgba(255, 255, 255, 0.06),
                 diagonal_line: rgba(255, 255, 255, 0.34),
             },
             ThemeMode::Light => Self {
@@ -109,10 +111,11 @@ impl ThemePalette {
                 hover_bg: rgba(0x00, 0x7A, 0xFF, 0.90),
                 hover_text: rgb(255, 255, 255),
                 dot_border: rgb(255, 255, 255),
-                pill_surface: rgba(255, 255, 255, 0.88),
+                pill_surface: rgba(0xED, 0xED, 0xED, 0.86),
                 tag_bg: rgba(0, 0, 0, 0.055),
-                grid_line: rgba(0, 0, 0, 0.08),
-                zero_grid_line: rgba(0, 0, 0, 0.13),
+                grid_line: rgba(0, 0, 0, 0.06),
+                zero_grid_line: rgba(0, 0, 0, 0.12),
+                day_divider: rgba(0, 0, 0, 0.055),
                 diagonal_line: rgba(0, 0, 0, 0.28),
             },
         }

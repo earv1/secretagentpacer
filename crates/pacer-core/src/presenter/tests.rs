@@ -318,3 +318,50 @@ fn menu_spec_onboarding_demo_disabled_and_json_roundtrip() {
     let decoded: UiSnapshot = serde_json::from_str(&json).expect("deserialize UiSnapshot");
     assert_eq!(snapshot, decoded);
 }
+
+#[test]
+fn chart_geometry_vertical_dividers_for_multi_day_windows() {
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let meter = sample_meter("claude", "Claude", true);
+    let thresholds = Thresholds::default();
+
+    let make_chart = |window_secs: f64| {
+        let snap = UsageSnapshot {
+            meter_id: MeterId::new("claude"),
+            used_percent: 40.0,
+            window_seconds: Some(window_secs),
+            resets_at: Some(now + Duration::seconds((window_secs * 0.5) as i64)),
+            observed_at: now,
+            fetched_at: now,
+            source: "demo".to_string(),
+            detail: None,
+            window_inferred: false,
+            note: None,
+            others: vec![],
+            historical_samples: vec![],
+        };
+        let state = ProviderState {
+            snapshot: Some(snap),
+            error: None,
+            last_attempt: Some(now),
+        };
+        UsageCardModel::build(&meter, Some(&state), &[], now, 0, &thresholds)
+            .chart
+            .expect("chart present")
+    };
+
+    let chart_7d = make_chart(7.0 * 86_400.0);
+    assert_eq!(chart_7d.vertical_dividers.len(), 6);
+    for x in &chart_7d.vertical_dividers {
+        assert!(*x > chart_7d.plot_rect.min_x() && *x < chart_7d.plot_rect.max_x());
+    }
+
+    let chart_5h = make_chart(5.0 * 3600.0);
+    assert!(chart_5h.vertical_dividers.is_empty());
+
+    let chart_14d = make_chart(14.0 * 86_400.0);
+    assert_eq!(chart_14d.vertical_dividers.len(), 13);
+
+    let chart_30d = make_chart(30.0 * 86_400.0);
+    assert!(chart_30d.vertical_dividers.is_empty());
+}
