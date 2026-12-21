@@ -10,6 +10,7 @@ pub mod onboarding;
 pub mod pace;
 pub mod payload;
 pub mod presenter;
+pub mod presets;
 pub mod providers;
 pub mod sample_meter;
 pub mod thinning;
