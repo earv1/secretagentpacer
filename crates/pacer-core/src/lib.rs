@@ -1,5 +1,6 @@
 pub mod agent_prompt;
 pub mod break_even;
+pub mod cli;
 pub mod config;
 pub mod dump_formatter;
 pub mod format;

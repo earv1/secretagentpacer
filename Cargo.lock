@@ -727,6 +727,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pacer-cli"
+version = "0.1.3"
+dependencies = [
+ "pacer-core",
+]
+
+[[package]]
 name = "pacer-core"
 version = "0.1.3"
 dependencies = [

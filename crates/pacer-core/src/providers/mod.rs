@@ -9,12 +9,14 @@ pub mod command;
 pub mod credentials;
 pub mod demo;
 pub mod file;
+pub mod factory;
 pub mod grafana;
 pub mod http;
 pub mod http_client;
 pub mod process;
 pub mod script;
 pub mod script_runner;
+pub mod store;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ProviderError {
