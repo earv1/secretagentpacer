@@ -15,10 +15,9 @@ public enum AgentPrompt {
             SecretAgentPacer is running inside Apple's App Sandbox.
             - Config file: `\(configPath)`
             - Supported meter source types in sandbox mode:
-              1. `http` — Poll any HTTPS JSON endpoint directly (with optional `extract` JSONPath mapping). For auth, store the token in SecretAgentPacer's Keychain (`security add-generic-password -U -s com.earv1.SecretAgentPacer -a <account> -w <token>`) and set `"auth": { "keychainAccount": "<account>" }`, OR put a token file inside the user-authorized config folder and use `"tokenFile": "tokens/<name>"`.
-              2. `grafana` — Query any Grafana datasource (`postgres`, `prometheus`, `influxdb`, etc.) via `/api/ds/query` using `datasourceUid`, `rawSql` or `expr`, optional `format` (`"table"` / `"time_series"`), and `grafanaFields` column/label mapping (`valueKind`, `timestampColumn`, `valueColumn`, `resetTimeColumn`, `metricLabels`, `fixedWindowSeconds`). Auth uses `keychainAccount` or `tokenFile` (never inline `glsa_` tokens).
-              3. `file` — Read a local JSON file (relative to the authorized config folder, e.g. `"feeds/my-meter.json"`) updated by a background cron/launchd script.
-              4. `script` — Place an executable script (`chmod +x`) in `\(scriptsDir)/<script-name>` and set `"source": { "type": "script", "script": "<script-name>" }`. SecretAgentPacer runs it via `NSUserUnixTask` and parses its stdout as a `PacerPayload`.
+              1. `http` — Poll any HTTPS JSON endpoint directly (with optional `extract` JSONPath mapping). For auth, put the token in a `chmod 600` file inside the user-authorized config folder and set `"auth": { "tokenFile": "tokens/<name>" }`. This is the recommended credential path in the sandbox; do NOT use `security add-generic-password` (sandbox Keychain ACLs make it unreliable).
+              2. `file` — Read a local JSON file (relative to the authorized config folder, e.g. `"feeds/my-meter.json"`) updated by a background cron/launchd script.
+              3. `script` — Place an executable script (`chmod +x`) in `\(scriptsDir)/<script-name>` and set `"source": { "type": "script", "script": "<script-name>" }`. SecretAgentPacer runs it via `NSUserUnixTask` and parses its stdout as a `PacerPayload`.
             - Do NOT use `claude`, `codex`, or `command` source types in sandbox mode — instead, if the user wants Claude/Codex or CLI metrics, write a small executable script in `\(scriptsDir)/` (or a cron job writing a `file` feed) that prints a `PacerPayload` JSON object.
             """
         } else {
@@ -30,10 +29,9 @@ public enum AgentPrompt {
               1. `claude` — Built-in Claude Code OAuth preset (`{ "type": "claude" }`).
               2. `codex` — Built-in ChatGPT / Codex preset (`{ "type": "codex" }`).
               3. `http` — Poll any HTTPS JSON endpoint with optional `extract` JSONPath fields (`usedPercent`, `remainingPercent`, `used`/`limit`, `windowSeconds`, `resetsAt`, `historyTimestamps`, `historyValues`). Auth MUST use `"auth": { "tokenFile": "~/.config/secretagentpacer/tokens/<name>" }` (chmod 600), `"env": "ENV_VAR"`, or `"keychainAccount": "<name>"`.
-              4. `grafana` — Query any Grafana datasource (`postgres`, `prometheus`, `influxdb`, etc.) via `/api/ds/query` with `datasourceUid`, `rawSql` (SQL) or `expr` (PromQL/Flux), optional `format` (`"table"` / `"time_series"`), and `grafanaFields` (`timestampColumn`, `valueColumn`, `valueKind`, `resetTimeColumn`, `labelColumn`, `metricLabels`, `fixedWindowSeconds`). Auth MUST use `tokenFile`, `env`, or `keychainAccount`.
-              5. `command` — Run any local script/CLI (`"command": ["/path/to/script", "--json"]`) that prints a `PacerPayload` JSON object to stdout.
-              6. `file` — Read any local JSON file (`"path": "~/.config/secretagentpacer/feeds/foo.json"`) containing a `PacerPayload`.
-              7. `script` — Run an executable script inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/`.
+              4. `command` — Run any local script/CLI (`"command": ["/path/to/script", "--json"]`) that prints a `PacerPayload` JSON object to stdout.
+              5. `file` — Read any local JSON file (`"path": "~/.config/secretagentpacer/feeds/foo.json"`) containing a `PacerPayload`.
+              6. `script` — Run an executable script inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/`.
             """
         }
 

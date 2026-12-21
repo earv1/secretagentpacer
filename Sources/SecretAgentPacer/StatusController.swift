@@ -10,6 +10,10 @@ final class StatusController: NSObject, NSMenuDelegate {
     private var configURL: URL
     private var config: PacerConfig
     private var configError: String?
+    /// True when config.json exists but could not be loaded (invalid JSON, rejected secret, I/O).
+    /// While set, menu toggles refuse to save so the user's broken file is never overwritten with defaults.
+    private var configLoadFailed: Bool
+    private var appliedBaseDir: URL
     private var statusBanner: String?
     private var bannerClearTask: Task<Void, Never>?
     private var lastRefreshInterval: TimeInterval
@@ -35,17 +39,22 @@ final class StatusController: NSObject, NSMenuDelegate {
 
         let initialConfig: PacerConfig
         let initialError: String?
+        let initialLoadFailed: Bool
         do {
             let loaded = try PacerConfig.load(from: resolvedURL, sandboxed: sandboxed)
             let issues = loaded.validate(sandboxed: sandboxed)
             initialConfig = loaded
             initialError = issues.isEmpty ? nil : issues.joined(separator: "; ")
+            initialLoadFailed = false
         } catch {
             initialConfig = PacerConfig.defaultConfig(sandboxed: sandboxed)
             initialError = error.localizedDescription
+            initialLoadFailed = true
         }
 
         self.config = initialConfig
+        self.configLoadFailed = initialLoadFailed
+        self.appliedBaseDir = resolvedURL.deletingLastPathComponent()
         self.configError = initialError
         self.lastRefreshInterval = initialConfig.resolvedThresholds.refreshInterval
         self.store = MeterStore(
@@ -75,6 +84,9 @@ final class StatusController: NSObject, NSMenuDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
+        }
+        if let folderError = folderAccess?.lastError {
+            showTransientBanner(folderError)
         }
         Task { await refresh() }
     }
@@ -115,13 +127,14 @@ final class StatusController: NSObject, NSMenuDelegate {
             let loaded = try PacerConfig.load(from: configURL, sandboxed: sandboxed)
             let issues = loaded.validate(sandboxed: sandboxed)
             configError = issues.isEmpty ? nil : issues.joined(separator: "; ")
+            configLoadFailed = false
             let changed = loaded != previousConfig
+            let baseDir = configURL.deletingLastPathComponent()
             config = loaded
-            store.apply(
-                config: config,
-                configBaseDir: configURL.deletingLastPathComponent(),
-                sandboxed: sandboxed
-            )
+            if changed || baseDir != appliedBaseDir {
+                appliedBaseDir = baseDir
+                store.apply(config: config, configBaseDir: baseDir, sandboxed: sandboxed)
+            }
             let newInterval = config.resolvedThresholds.refreshInterval
             if newInterval != lastRefreshInterval {
                 lastRefreshInterval = newInterval
@@ -129,6 +142,7 @@ final class StatusController: NSObject, NSMenuDelegate {
             }
             return (previousActiveIDs, changed)
         } catch {
+            configLoadFailed = true
             configError = error.localizedDescription
             return (previousActiveIDs, false)
         }
@@ -219,7 +233,6 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     func render() {
-        reloadConfig()
         updateStatusItem()
     }
 
@@ -270,7 +283,19 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     @objc func refreshNow() { Task { await refresh(force: true) } }
-    @objc func toggleLogin() { LoginItem.toggle() }
+    @objc func toggleLogin() {
+        if let failure = LoginItem.toggle() {
+            showTransientBanner(failure)
+        }
+    }
+
+    /// Refuses config edits while config.json is unreadable so we never overwrite the user's file with defaults.
+    private func canSaveConfig() -> Bool {
+        guard configLoadFailed else { return true }
+        let detail = configError.map { " (\($0))" } ?? ""
+        showTransientBanner("config.json has an error\(detail) — fix it before using menu toggles; your file was left untouched")
+        return false
+    }
 
     @objc func copyAgentSetupPrompt() {
         let scriptsPath = UserScriptProvider.defaultScriptsDirectory()?.path
@@ -289,6 +314,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     @objc func toggleMeter(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String else { return }
         let id = MeterID(rawValue: raw)
+        guard canSaveConfig() else { return }
         guard let current = config.meters.first(where: { $0.id == id }) else { return }
         let willEnable = !current.isEnabled
         let updated = config.withMeterEnabled(willEnable, id: id)
@@ -296,12 +322,14 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     @objc func toggleDemoMode() {
+        guard canSaveConfig() else { return }
         let willEnable = !config.isDemoMode
         let updated = config.withDemoMode(willEnable)
         saveAndApply(updated, refreshAll: updated.isEnabled)
     }
 
     @objc func toggleWidgetEnabled() {
+        guard canSaveConfig() else { return }
         let willEnable = !config.isEnabled
         let updated = config.withWidgetEnabled(willEnable)
         saveAndApply(updated, refreshAll: willEnable)
@@ -333,6 +361,7 @@ final class StatusController: NSObject, NSMenuDelegate {
             }
         } catch {
             configError = error.localizedDescription
+            showTransientBanner("Could not save config.json: \(error.localizedDescription)")
             updateStatusItem()
         }
     }
@@ -353,11 +382,17 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     @objc func chooseConfigFolder() {
-        guard let selected = sandboxFolder?.chooseFolder() else { return }
+        guard let selected = sandboxFolder?.chooseFolder() else {
+            if let folderError = sandboxFolder?.lastError { showTransientBanner(folderError) }
+            return
+        }
+        if let folderError = sandboxFolder?.lastError { showTransientBanner(folderError) }
         stopWatchers()
         configURL = selected.appendingPathComponent("config.json")
         if !FileManager.default.fileExists(atPath: configURL.path) {
-            try? config.save(to: configURL)
+            do { try config.save(to: configURL) } catch {
+                showTransientBanner("Could not create config.json in the chosen folder: \(error.localizedDescription)")
+            }
         }
         startWatchingIfNeeded()
         Task { await refresh(force: true) }

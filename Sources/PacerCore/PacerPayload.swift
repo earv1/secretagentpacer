@@ -87,7 +87,7 @@ public enum PacerPayload {
         return UsageSnapshot(
             meterID: meterID,
             usedPercent: usedPercent,
-            windowSeconds: windowSeconds.flatMap { $0 > 0 ? $0 : nil },
+            windowSeconds: WindowSecondsLimit.validated(windowSeconds),
             resetsAt: resetsAt,
             detail: detail,
             source: source,

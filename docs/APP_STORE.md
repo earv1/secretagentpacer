@@ -37,7 +37,7 @@ Uses `Sources/SecretAgentPacer/Entitlements/AppStore.entitlements`:
 
 ### Sandbox Capabilities
 - **Instant Demo Mode**: Starts with `"demoMode": true` on first launch so users and Apple App Review immediately see working burn-down graphs with zero login or credentials required.
-- **`http` connector**: Works out of the box over HTTPS with tokens stored in macOS Keychain (`com.earv1.SecretAgentPacer`) or token files inside the user-selected folder.
+- **`http` connector**: Works out of the box over HTTPS. Recommended credential path: a `chmod 600` token file inside the user-selected folder (`"auth": { "tokenFile": "tokens/<name>" }`); avoid `security add-generic-password`, which hits sandbox Keychain ACL friction.
 - **`file` connector**: Reads JSON feeds inside the container or inside a user-authorized folder persisted via security-scoped bookmarks (**Choose Config Folder…**).
 - **`script` connector**: Executes user-placed scripts in `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` via Apple's official `NSUserUnixTask` API.
 

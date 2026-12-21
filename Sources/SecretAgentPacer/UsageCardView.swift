@@ -356,7 +356,7 @@ final class UsageCardView: NSView {
         }
 
         // 1b. Subtle vertical day dividers for multi-day windows (helps read time scale across wide plot)
-        if let window = snapshot.windowSeconds {
+        if let window = snapshot.windowSeconds, window.isFinite, window > 0, window <= 366 * 86_400 {
             let daySeconds: TimeInterval = 86_400
             let dayCount = Int((window / daySeconds).rounded())
             if dayCount >= 2 && dayCount <= 14 && abs(window - Double(dayCount) * daySeconds) < 3600 {

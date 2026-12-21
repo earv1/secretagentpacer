@@ -67,7 +67,7 @@ public final class UsageHistoryStore {
 
     /// Records a snapshot's measurement for its current quota window.
     public func record(_ snapshot: UsageSnapshot, now: Date = Date()) {
-        guard let window = snapshot.windowSeconds, window > 0, let resetsAt = snapshot.resetsAt else {
+        guard let window = WindowSecondsLimit.validated(snapshot.windowSeconds), let resetsAt = snapshot.resetsAt else {
             return
         }
 
@@ -185,7 +185,7 @@ public final class UsageHistoryStore {
     }
 
     public func samples(for meterID: MeterID, matching snapshot: UsageSnapshot) -> [UsageSample] {
-        guard let window = snapshot.windowSeconds, window > 0, let resetsAt = snapshot.resetsAt else {
+        guard let window = WindowSecondsLimit.validated(snapshot.windowSeconds), let resetsAt = snapshot.resetsAt else {
             return []
         }
         guard let history = histories[meterID.rawValue],
@@ -201,7 +201,7 @@ public final class UsageHistoryStore {
 
     public func fallbackSnapshot(for meterID: MeterID) -> UsageSnapshot? {
         guard let history = histories[meterID.rawValue],
-              history.windowSeconds > 0,
+              WindowSecondsLimit.validated(history.windowSeconds) != nil,
               let last = history.samples.last else {
             return nil
         }
@@ -236,7 +236,8 @@ public final class UsageHistoryStore {
         guard let data = try? Data(contentsOf: url) else { return [:] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([String: MeterWindowHistory].self, from: data)) ?? [:]
+        let decoded = (try? decoder.decode([String: MeterWindowHistory].self, from: data)) ?? [:]
+        return decoded.filter { WindowSecondsLimit.validated($0.value.windowSeconds) != nil }
     }
 
     private func saveIfNeeded() {
