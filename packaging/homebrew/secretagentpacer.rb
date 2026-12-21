@@ -1,6 +1,6 @@
 cask "secretagentpacer" do
-  version "0.1.1"
-  sha256 "272fd0c82ce2e391eed0c4d5df9e17ed3dc3b2baea5f64e526ce7a2f8d1651e1"
+  version "0.1.2"
+  sha256 "4539dfbfeb914da02742f022ab97cbf13de6665c3b1e36afcab2837ff1fb04ab"
 
   url "https://github.com/earv1/secretagentpacer/releases/download/v#{version}/SecretAgentPacer-#{version}.dmg"
   name "SecretAgentPacer"

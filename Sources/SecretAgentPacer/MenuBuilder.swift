@@ -149,7 +149,7 @@ enum MenuBuilder {
 
         menu.addItem(.separator())
 
-        let github = NSMenuItem(title: "Star on GitHub…", action: #selector(StatusController.openGitHub), keyEquivalent: "")
+        let github = NSMenuItem(title: "View on GitHub…", action: #selector(StatusController.openGitHub), keyEquivalent: "")
         github.target = target
         github.isEnabled = true
         menu.addItem(github)

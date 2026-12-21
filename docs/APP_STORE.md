@@ -13,8 +13,8 @@ Prerequisites (Apple Developer Program):
 - Either a saved `notarytool` profile (`NOTARY_PROFILE`) or an App Store Connect API key JSON config (`ASC_API_KEY_CONFIG` with `key_id`, `issuer_id`, `key_path`).
 
 ```bash
-VERSION=0.1.1 \
-BUILD_NUMBER=2 \
+VERSION=0.1.2 \
+BUILD_NUMBER=4 \
 UNIVERSAL=true \
 CLOUD_SIGN_TEAM_ID="<TEAMID>" \
 ASC_API_KEY_CONFIG="~/.config/appstore/asc-api-key.json" \
@@ -22,8 +22,8 @@ ASC_API_KEY_CONFIG="~/.config/appstore/asc-api-key.json" \
 ```
 
 This produces:
-- `dist/SecretAgentPacer-0.1.1.dmg` (universal arm64 + x86_64, Developer ID signed with hardened runtime, Apple notarized & stapled)
-- `dist/SecretAgentPacer-0.1.1.dmg.sha256`
+- `dist/SecretAgentPacer-0.1.2.dmg` (universal arm64 + x86_64, Developer ID signed with hardened runtime, Apple notarized & stapled)
+- `dist/SecretAgentPacer-0.1.2.dmg.sha256`
 
 Update `version` and `sha256` in `packaging/homebrew/secretagentpacer.rb` (and `earv1/homebrew-tap`) and publish the DMG to GitHub Releases.
 
@@ -49,14 +49,14 @@ Prerequisites (Apple Developer Program + App Store Connect):
 - Privacy Policy published at [`docs/PRIVACY.md`](PRIVACY.md).
 
 ```bash
-VERSION=0.1.1 \
-BUILD_NUMBER=2 \
+VERSION=0.1.2 \
+BUILD_NUMBER=4 \
 ASC_API_KEY_CONFIG="~/.config/appstore/asc-api-key.json" \
 VALIDATE_WITH_ALTOOL=true \
 ./scripts/package-mas-pkg.sh
 ```
 
-Upload `dist/SecretAgentPacer-0.1.1-MAS.pkg` via **Transporter** or by passing `UPLOAD_WITH_ALTOOL=true`.
+Upload `dist/SecretAgentPacer-0.1.2-MAS.pkg` via **Transporter** or by passing `UPLOAD_WITH_ALTOOL=true`.
 
 ### App Review Notes Template
 > SecretAgentPacer is a menu bar utility that renders burn-down pace graphs for resetting quotas and budgets.

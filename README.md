@@ -6,6 +6,15 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 
 ![SecretAgentPacer Dark Mode Preview](docs/preview-dark.png)
 
+## Supported Agents *(more coming soon)*
+
+- **Claude Code** — built-in `claude` preset (7-day, 5-hour, and per-model quotas; Direct / Homebrew build)
+- **OpenAI Codex / ChatGPT** — built-in `codex` preset (weekly and 5-hour usage limits; Direct / Homebrew build)
+- **Antigravity (`agy`) / Gemini** — via `grafana`, `http`, `command`, or sandboxed `script` connectors
+- **`pi` coding agent** — native `grafana` (`pi-metrics-tsdb`) or local `file` / `script` connectors
+- **Any Custom AI Agent or API Budget** — connect any resetting quota or rate limit via `http`, `grafana`, `file`, `command`, or `script` using **Copy Agent Setup Prompt** (`⌘P`)
+- ***More built-in agent presets coming soon*** *(Cursor, GitHub Copilot, Windsurf, OpenRouter, and more — PRs welcome!)*
+
 ## Highlights
 
 - **Break-even burn-down graphs**: See 100% -> 0% remaining quota against the dashed even-pace diagonal, actual 30-minute measurement dots, least-squares average burn trend line, and projected remaining quota (stopping cleanly once depleted or window ends).
@@ -36,7 +45,7 @@ brew install --cask earv1/tap/secretagentpacer
 
 ### Option 2: Download the DMG (Apple Silicon & Intel, macOS 14+)
 
-1. Download **`SecretAgentPacer-0.1.1.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
+1. Download **`SecretAgentPacer-0.1.2.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
 2. Open the `.dmg` and drag **SecretAgentPacer.app** into **Applications**.
 3. Launch **SecretAgentPacer** (Developer ID–signed and Apple-notarized).
 
@@ -53,7 +62,7 @@ cd secretagentpacer
 Or build a universal `.dmg` yourself:
 
 ```bash
-UNIVERSAL=true VERSION=0.1.1 ./scripts/package-dmg.sh
+UNIVERSAL=true VERSION=0.1.2 ./scripts/package-dmg.sh
 ```
 
 The Homebrew Cask definition lives at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).
