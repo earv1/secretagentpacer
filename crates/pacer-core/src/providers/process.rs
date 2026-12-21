@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 #[cfg(unix)]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -55,6 +55,61 @@ async fn read_capped<R: AsyncRead + Unpin>(mut reader: R, max_bytes: usize) -> V
     out
 }
 
+#[cfg(unix)]
+fn normalize_path_entry(entry: &str) -> &str {
+    let trimmed = entry.trim_end_matches('/');
+    if trimmed.is_empty() && !entry.is_empty() {
+        "/"
+    } else {
+        trimmed
+    }
+}
+
+#[cfg(unix)]
+fn enriched_unix_path(
+    existing_path: Option<&str>,
+    executable: &str,
+    home: Option<&Path>,
+) -> String {
+    const FALLBACK_SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+    let base = existing_path
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(FALLBACK_SYSTEM_PATH);
+
+    let mut entries: Vec<String> = Vec::new();
+    let mut push_unique = |candidate: &str| {
+        if candidate.is_empty() {
+            return;
+        }
+        let norm = normalize_path_entry(candidate);
+        if !entries.iter().any(|e| normalize_path_entry(e) == norm) {
+            entries.push(candidate.to_string());
+        }
+    };
+
+    for segment in base.split(':') {
+        push_unique(segment);
+    }
+
+    if let Some(parent) = Path::new(executable).parent() {
+        let dir = parent.to_string_lossy();
+        if !dir.is_empty() {
+            push_unique(&dir);
+        }
+    }
+
+    push_unique("/opt/homebrew/bin");
+    push_unique("/usr/local/bin");
+    if let Some(home_dir) = home {
+        if !home_dir.as_os_str().is_empty() {
+            let local_bin = home_dir.join(".local").join("bin");
+            push_unique(&local_bin.to_string_lossy());
+        }
+    }
+
+    entries.join(":")
+}
+
 #[async_trait]
 impl ProcessRunner for TokioProcessRunner {
     async fn run(
@@ -74,17 +129,13 @@ impl ProcessRunner for TokioProcessRunner {
 
         #[cfg(unix)]
         {
-            let dir = Path::new(executable)
-                .parent()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let existing_path = std::env::var("PATH")
-                .unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".to_string());
-            let new_path = if dir.is_empty() {
-                format!("/opt/homebrew/bin:/usr/local/bin:{existing_path}")
-            } else {
-                format!("{dir}:/opt/homebrew/bin:/usr/local/bin:{existing_path}")
-            };
+            let existing_path = std::env::var("PATH").ok();
+            let home_dir = std::env::var_os("HOME").map(PathBuf::from);
+            let new_path = enriched_unix_path(
+                existing_path.as_deref(),
+                executable,
+                home_dir.as_deref(),
+            );
             cmd.env("PATH", new_path);
         }
 
@@ -190,5 +241,43 @@ mod tests {
             .await
             .unwrap();
         assert!(out.timed_out);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn enriched_unix_path_appends_missing_standard_dirs_to_minimal_path() {
+        let path = enriched_unix_path(
+            Some("/usr/bin:/bin:/usr/sbin:/sbin"),
+            "python3",
+            Some(Path::new("/Users/alice")),
+        );
+        assert_eq!(
+            path,
+            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/Users/alice/.local/bin"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn enriched_unix_path_preserves_existing_order_without_duplicates() {
+        let path = enriched_unix_path(
+            Some("/custom/shims:/Users/alice/.local/bin:/usr/local/bin/:/usr/bin:/bin"),
+            "python3",
+            Some(Path::new("/Users/alice")),
+        );
+        assert_eq!(
+            path,
+            "/custom/shims:/Users/alice/.local/bin:/usr/local/bin/:/usr/bin:/bin:/opt/homebrew/bin"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn enriched_unix_path_falls_back_when_unset_and_appends_executable_parent() {
+        let path = enriched_unix_path(None, "/custom/tools/collector", None);
+        assert_eq!(
+            path,
+            "/usr/bin:/bin:/usr/sbin:/sbin:/custom/tools:/opt/homebrew/bin:/usr/local/bin"
+        );
     }
 }
