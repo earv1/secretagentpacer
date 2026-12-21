@@ -1,0 +1,12 @@
+[package]
+name = "pacer-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pacer"
+path = "src/main.rs"
+
+[dependencies]
+pacer-core = { path = "../pacer-core" }

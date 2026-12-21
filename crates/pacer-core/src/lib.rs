@@ -1,5 +1,6 @@
 pub mod agent_prompt;
 pub mod break_even;
+pub mod cli;
 pub mod config;
 pub mod dump_formatter;
 pub mod format;
@@ -10,6 +11,8 @@ pub mod onboarding;
 pub mod pace;
 pub mod payload;
 pub mod presenter;
+pub mod presets;
+pub mod providers;
 pub mod sample_meter;
 pub mod thinning;
 pub mod thresholds;
