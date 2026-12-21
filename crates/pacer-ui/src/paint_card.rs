@@ -269,6 +269,18 @@ fn paint_timeline_chart(
         );
     }
 
+    // 1b. Subtle vertical day dividers for multi-day windows
+    for &x in &chart.vertical_dividers {
+        canvas.draw_line(
+            x as f32,
+            plot_min_y,
+            x as f32,
+            plot_max_y,
+            0.5,
+            theme.day_divider,
+        );
+    }
+
     // 2. Soft vertical gradient under measured trajectory
     if !chart.is_depleted || chart.actual_polyline.len() >= 2 {
         if let Some(cur) = chart.current_point {
@@ -435,10 +447,11 @@ fn paint_timeline_chart(
 
     // 10. Pre-positioned CalloutBadges (projection_badge & pace_badge)
     if let Some(badge) = &chart.projection_badge {
-        paint_callout_badge(canvas, badge, origin_y, 4.0, 1.0, theme);
+        let tinted = !badge.text.starts_with('~');
+        paint_callout_badge(canvas, badge, origin_y, 4.0, 1.0, tinted, theme);
     }
     if let Some(badge) = &chart.pace_badge {
-        paint_callout_badge(canvas, badge, origin_y, 5.0, 1.5, theme);
+        paint_callout_badge(canvas, badge, origin_y, 5.0, 1.5, true, theme);
     }
 
     // 11. X-axis labels below 0% line
@@ -489,6 +502,7 @@ fn paint_callout_badge(
     origin_y: f32,
     pad_x: f32,
     pad_y: f32,
+    tinted: bool,
     theme: &ThemePalette,
 ) {
     let rx = badge.rect.x as f32;
@@ -503,29 +517,34 @@ fn paint_callout_badge(
     };
 
     canvas.fill_rounded_rect(rx, ry, rw, rh, 4.0, theme.pill_surface);
-    canvas.fill_rounded_rect(
-        rx,
-        ry,
-        rw,
-        rh,
-        4.0,
-        with_alpha(tint, if theme.is_dark() { 0.17 } else { 0.12 }),
-    );
-    canvas.stroke_rounded_rect(
-        rx,
-        ry,
-        rw,
-        rh,
-        4.0,
-        0.5,
-        with_alpha(tint, if theme.is_dark() { 0.32 } else { 0.25 }),
-    );
+    if tinted {
+        canvas.fill_rounded_rect(
+            rx,
+            ry,
+            rw,
+            rh,
+            4.0,
+            with_alpha(tint, if theme.is_dark() { 0.17 } else { 0.12 }),
+        );
+        canvas.stroke_rounded_rect(
+            rx,
+            ry,
+            rw,
+            rh,
+            4.0,
+            0.5,
+            with_alpha(tint, if theme.is_dark() { 0.32 } else { 0.25 }),
+        );
+    }
 
+    let (tw, _) = canvas.measure_text(&badge.text, 10.0, FontWeight::SemiBold);
+    let max_text_w = (rw - pad_x * 2.0).max(8.0);
+    let text_x = rx + ((rw - tw.min(max_text_w)) * 0.5).max(pad_x);
     canvas.draw_text_truncated(
         &badge.text,
-        rx + pad_x,
+        text_x,
         ry + pad_y,
-        (rw - pad_x * 2.0).max(8.0),
+        max_text_w,
         10.0,
         FontWeight::SemiBold,
         text_color,

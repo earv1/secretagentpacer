@@ -106,6 +106,8 @@ pub struct ChartGeometry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projection_line: Option<(Point2D, Point2D)>,
     pub y_ticks: Vec<(f64, String)>,
+    #[serde(default)]
+    pub vertical_dividers: Vec<f64>,
     pub x_start_label: String,
     pub x_end_label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -365,6 +367,7 @@ fn build_chart_geometry(
             thinned_dots: Vec::new(),
             projection_line: None,
             y_ticks,
+            vertical_dividers: Vec::new(),
             x_start_label: "Start".to_string(),
             x_end_label: String::new(),
             sample_interval_label: None,
@@ -614,6 +617,26 @@ fn build_chart_geometry(
         .filter(|i| *i > 0.0)
         .map(|i| format!("{}m intervals", (i / 60.0).round() as i64));
 
+    let mut vertical_dividers = Vec::new();
+    if let Some(window) = snapshot.window_seconds {
+        if window.is_finite() && window > 0.0 && window <= 366.0 * 86_400.0 {
+            let day_seconds = 86_400.0;
+            let day_count = (window / day_seconds).round() as i64;
+            if (2..=14).contains(&day_count)
+                && (window - (day_count as f64) * day_seconds).abs() < 3600.0
+            {
+                for day in 1..day_count {
+                    let x = ((plot_rect.min_x()
+                        + (day as f64) / (day_count as f64) * plot_rect.width)
+                        * 2.0)
+                        .floor()
+                        / 2.0;
+                    vertical_dividers.push(x);
+                }
+            }
+        }
+    }
+
     ChartGeometry {
         has_timeline: true,
         plot_rect,
@@ -624,6 +647,7 @@ fn build_chart_geometry(
         thinned_dots,
         projection_line,
         y_ticks,
+        vertical_dividers,
         x_start_label: "Start".to_string(),
         x_end_label,
         sample_interval_label,
@@ -684,7 +708,7 @@ fn is_redundant_detail(detail: &str, window_label: Option<&str>) -> bool {
 }
 
 fn pill_size(text: &str, pad_x: f64, pad_y: f64) -> (f64, f64) {
-    let text_w = (text.chars().count() as f64 * 6.0).ceil();
+    let text_w = (text.chars().count() as f64 * 6.4).ceil();
     let text_h = 13.0;
     (text_w + pad_x * 2.0, text_h + pad_y * 2.0)
 }

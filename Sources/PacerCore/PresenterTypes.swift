@@ -181,6 +181,7 @@ public struct ChartGeometry: Decodable, Equatable, Sendable {
     public let thinnedDots: [Point2D]
     public let projectionLine: LineSegment2D?
     public let yTicks: [YTick]
+    public let verticalDividers: [Double]
     public let xStartLabel: String
     public let xEndLabel: String
     public let sampleIntervalLabel: String?
@@ -192,6 +193,39 @@ public struct ChartGeometry: Decodable, Equatable, Sendable {
     public let isDepleted: Bool
     public let isWindowEnded: Bool
     public let isFinished: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case hasTimeline, plotRect, breakEvenLine, actualPolyline, averageLine
+        case currentPoint, thinnedDots, projectionLine, yTicks, verticalDividers
+        case xStartLabel, xEndLabel, sampleIntervalLabel, paceBadge, projectionBadge
+        case fallbackCaption, remainingPercent, surplusPercent
+        case isDepleted, isWindowEnded, isFinished
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hasTimeline = try c.decode(Bool.self, forKey: .hasTimeline)
+        plotRect = try c.decode(Rect2D.self, forKey: .plotRect)
+        breakEvenLine = try c.decode(LineSegment2D.self, forKey: .breakEvenLine)
+        actualPolyline = try c.decode([Point2D].self, forKey: .actualPolyline)
+        averageLine = try c.decodeIfPresent(LineSegment2D.self, forKey: .averageLine)
+        currentPoint = try c.decodeIfPresent(Point2D.self, forKey: .currentPoint)
+        thinnedDots = try c.decode([Point2D].self, forKey: .thinnedDots)
+        projectionLine = try c.decodeIfPresent(LineSegment2D.self, forKey: .projectionLine)
+        yTicks = try c.decode([YTick].self, forKey: .yTicks)
+        verticalDividers = try c.decodeIfPresent([Double].self, forKey: .verticalDividers) ?? []
+        xStartLabel = try c.decode(String.self, forKey: .xStartLabel)
+        xEndLabel = try c.decode(String.self, forKey: .xEndLabel)
+        sampleIntervalLabel = try c.decodeIfPresent(String.self, forKey: .sampleIntervalLabel)
+        paceBadge = try c.decodeIfPresent(CalloutBadge.self, forKey: .paceBadge)
+        projectionBadge = try c.decodeIfPresent(CalloutBadge.self, forKey: .projectionBadge)
+        fallbackCaption = try c.decodeIfPresent(String.self, forKey: .fallbackCaption)
+        remainingPercent = try c.decode(Double.self, forKey: .remainingPercent)
+        surplusPercent = try c.decodeIfPresent(Double.self, forKey: .surplusPercent)
+        isDepleted = try c.decode(Bool.self, forKey: .isDepleted)
+        isWindowEnded = try c.decode(Bool.self, forKey: .isWindowEnded)
+        isFinished = try c.decode(Bool.self, forKey: .isFinished)
+    }
 }
 
 public struct SecondaryWindowRow: Decodable, Equatable, Sendable {

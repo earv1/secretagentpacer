@@ -106,8 +106,8 @@ final class UsageCardView: NSView {
 
     private var graphSurfaceColor: NSColor {
         isDarkAppearance
-            ? NSColor(calibratedRed: 0.14, green: 0.14, blue: 0.155, alpha: 1.0)
-            : NSColor(calibratedRed: 0.945, green: 0.945, blue: 0.955, alpha: 1.0)
+            ? NSColor(calibratedRed: 0x32 / 255.0, green: 0x32 / 255.0, blue: 0x32 / 255.0, alpha: 1.0)
+            : NSColor(calibratedRed: 0xED / 255.0, green: 0xED / 255.0, blue: 0xED / 255.0, alpha: 1.0)
     }
 
     private static let titleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
@@ -251,43 +251,125 @@ final class UsageCardView: NSView {
         let plotRect = chart.plotRect.cgRect
         let paceColor = model.levelColor.nsColor
 
-        // Grid & Y-axis labels
-        let gridColor = NSColor.labelColor.withAlphaComponent(isDarkAppearance ? 0.08 : 0.07)
+        // 1. Horizontal gridlines & Y-axis labels (100%, 50%, 0%)
         for tick in chart.yTicks {
-            let y = floor(plotRect.maxY - CGFloat(tick.y) * plotRect.height) + 0.5
+            let y = floor((plotRect.maxY - CGFloat(tick.y) * plotRect.height) * 2) / 2
             let grid = NSBezierPath()
             grid.move(to: CGPoint(x: plotRect.minX, y: y))
             grid.line(to: CGPoint(x: plotRect.maxX, y: y))
-            grid.lineWidth = 0.75
-            gridColor.setStroke()
+            grid.lineWidth = 0.5
+            NSColor.labelColor.withAlphaComponent(tick.y == 0 ? 0.13 : 0.08).setStroke()
             grid.stroke()
 
             let labelAttr = NSAttributedString(
                 string: tick.label,
-                attributes: [.font: Self.axisFont, .foregroundColor: NSColor.tertiaryLabelColor]
+                attributes: [.font: Self.axisFont, .foregroundColor: NSColor.secondaryLabelColor]
             )
             let size = labelAttr.size()
             labelAttr.draw(in: CGRect(
-                x: plotRect.minX - 6 - ceil(size.width),
+                x: plotRect.minX - 5 - ceil(size.width),
                 y: y - size.height * 0.5,
                 width: ceil(size.width),
                 height: ceil(size.height)
             ))
         }
 
-        // Break-even diagonal
+        // 1b. Subtle vertical day dividers for multi-day windows
+        if !chart.verticalDividers.isEmpty {
+            NSColor.labelColor.withAlphaComponent(isDarkAppearance ? 0.06 : 0.055).setStroke()
+            for x in chart.verticalDividers {
+                let vLine = NSBezierPath()
+                vLine.move(to: CGPoint(x: CGFloat(x), y: plotRect.minY))
+                vLine.line(to: CGPoint(x: CGFloat(x), y: plotRect.maxY))
+                vLine.lineWidth = 0.5
+                vLine.stroke()
+            }
+        }
+
+        // 2. Soft vertical gradient fill under measured trajectory
+        let hasTrajectoryToFill = !chart.isDepleted || chart.actualPolyline.count >= 2
+        if hasTrajectoryToFill,
+           let cur = chart.currentPoint,
+           cur.x - chart.plotRect.x > 1.0,
+           let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.saveGState()
+            let area = CGMutablePath()
+            let curPt = cur.cgPoint
+            if chart.actualPolyline.count >= 2 {
+                let firstPt = chart.actualPolyline[0].cgPoint
+                area.move(to: firstPt)
+                for p in chart.actualPolyline.dropFirst() {
+                    area.addLine(to: p.cgPoint)
+                }
+                area.addLine(to: CGPoint(x: curPt.x, y: plotRect.maxY))
+                area.addLine(to: CGPoint(x: firstPt.x, y: plotRect.maxY))
+            } else {
+                let startPt = chart.breakEvenLine.start.cgPoint
+                area.move(to: startPt)
+                area.addLine(to: curPt)
+                area.addLine(to: CGPoint(x: curPt.x, y: plotRect.maxY))
+                area.addLine(to: CGPoint(x: startPt.x, y: plotRect.maxY))
+            }
+            area.closeSubpath()
+            ctx.addPath(area)
+            ctx.clip()
+
+            let topAlpha: CGFloat = isDarkAppearance ? 0.14 : 0.11
+            let colors = [
+                paceColor.withAlphaComponent(topAlpha).cgColor,
+                paceColor.withAlphaComponent(0.01).cgColor,
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                ctx.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: plotRect.minX, y: plotRect.minY),
+                    end: CGPoint(x: plotRect.minX, y: plotRect.maxY),
+                    options: []
+                )
+            }
+            ctx.restoreGState()
+        }
+
+        // 3. Surplus / deficit wedge shading between average burn line and break-even diagonal
+        if !chart.isFinished,
+           let avg = chart.averageLine,
+           let surplus = chart.surplusPercent,
+           abs(surplus) >= 0.5,
+           abs(avg.end.x - avg.start.x) > 1.0 {
+            let t = min(1.0, max(0.0, (avg.end.x - chart.plotRect.x) / chart.plotRect.width))
+            let diagY = plotRect.minY + CGFloat(t) * plotRect.height
+            let wedge = NSBezierPath()
+            wedge.move(to: avg.start.cgPoint)
+            wedge.line(to: avg.end.cgPoint)
+            wedge.line(to: CGPoint(x: CGFloat(avg.end.x), y: diagY))
+            wedge.close()
+
+            let wedgeColor: NSColor
+            if model.level == .unknown {
+                wedgeColor = NSColor.systemGray.withAlphaComponent(0.10)
+            } else if surplus >= 0 {
+                wedgeColor = paceColor.withAlphaComponent(isDarkAppearance ? 0.12 : 0.10)
+            } else {
+                let deficitBase: NSColor = (model.level == .red) ? .systemRed : .systemOrange
+                wedgeColor = deficitBase.withAlphaComponent(isDarkAppearance ? 0.13 : 0.10)
+            }
+            wedgeColor.setFill()
+            wedge.fill()
+        }
+
+        // 4. Break-even diagonal
         let startPt = chart.breakEvenLine.start.cgPoint
         let endPt = chart.breakEvenLine.end.cgPoint
         let breakEvenPath = NSBezierPath()
         breakEvenPath.move(to: startPt)
         breakEvenPath.line(to: endPt)
-        breakEvenPath.lineWidth = 1.25
+        breakEvenPath.lineWidth = 1.0
         let beDash = m.breakEvenDash.map { CGFloat($0) }
         breakEvenPath.setLineDash(beDash, count: beDash.count, phase: 0)
-        NSColor.secondaryLabelColor.withAlphaComponent(0.55).setStroke()
+        NSColor.labelColor.withAlphaComponent(isDarkAppearance ? 0.34 : 0.28).setStroke()
         breakEvenPath.stroke()
 
-        // Faint vertical "now" hairline (active only, when above the 0% baseline)
+        // 5. Faint vertical "now" hairline (active only, when above the 0% baseline)
         if !chart.isFinished, let current = chart.currentPoint {
             let cur = current.cgPoint
             if cur.y < plotRect.maxY - 2 {
@@ -301,7 +383,7 @@ final class UsageCardView: NSView {
             }
         }
 
-        // Average burn-down trend line
+        // 6. Average burn-down trend line
         if let avg = chart.averageLine {
             let avgStart = avg.start.cgPoint
             let avgEnd = avg.end.cgPoint
@@ -322,32 +404,21 @@ final class UsageCardView: NSView {
             }
         }
 
-        // Projection dashed line
+        // 7. Projection dashed line
         if let proj = chart.projectionLine {
             let projPath = NSBezierPath()
             projPath.move(to: proj.start.cgPoint)
             projPath.line(to: proj.end.cgPoint)
-            projPath.lineWidth = 1.5
+            projPath.lineWidth = 1.8
+            projPath.lineCapStyle = .round
             let pDash = m.projectionDash.map { CGFloat($0) }
             projPath.setLineDash(pDash, count: pDash.count, phase: 0)
-            paceColor.withAlphaComponent(0.68).setStroke()
+            paceColor.withAlphaComponent(0.88).setStroke()
             projPath.stroke()
         }
 
-        // Actual burn-down polyline + shaded area
+        // 8. Solid actual usage polyline
         if chart.actualPolyline.count >= 2 {
-            let area = NSBezierPath()
-            area.move(to: CGPoint(x: chart.actualPolyline[0].x, y: plotRect.maxY))
-            for p in chart.actualPolyline {
-                area.line(to: p.cgPoint)
-            }
-            if let last = chart.actualPolyline.last {
-                area.line(to: CGPoint(x: last.x, y: plotRect.maxY))
-            }
-            area.close()
-            paceColor.withAlphaComponent(isDarkAppearance ? 0.14 : 0.10).setFill()
-            area.fill()
-
             let line = NSBezierPath()
             line.move(to: chart.actualPolyline[0].cgPoint)
             for p in chart.actualPolyline.dropFirst() {
@@ -360,7 +431,7 @@ final class UsageCardView: NSView {
             line.stroke()
         }
 
-        // Uniform discrete circular measurement points
+        // 9. Uniform discrete circular measurement points
         let outerD = CGFloat(m.dotOuterDiameter)
         let innerD = CGFloat(m.dotCoreDiameter)
         let borderColor = NSColor.white.withAlphaComponent(isDarkAppearance ? 0.92 : 1.0)
@@ -386,40 +457,43 @@ final class UsageCardView: NSView {
             drawDot(at: cur)
         }
 
-        // Pre-placed callout pills
+        // 10. Pre-placed callout pills
+        if let projBadge = chart.projectionBadge {
+            let projColor: NSColor = (projBadge.color == .unknown) ? .secondaryLabelColor : projBadge.color.nsColor
+            let projTint: NSColor? = projBadge.text.hasPrefix("~") ? nil : projColor
+            drawCalloutPill(
+                text: projBadge.text,
+                in: projBadge.rect.cgRect,
+                textColor: projColor,
+                tint: projTint,
+                padX: 4,
+                padY: 1
+            )
+        }
         if let paceBadge = chart.paceBadge {
+            let paceTextColor: NSColor = (paceBadge.color == .unknown) ? .secondaryLabelColor : paceBadge.color.nsColor
             drawCalloutPill(
                 text: paceBadge.text,
                 in: paceBadge.rect.cgRect,
-                textColor: paceBadge.color.nsColor,
+                textColor: paceTextColor,
                 tint: paceBadge.color.nsColor,
                 padX: 5,
                 padY: 1.5
             )
         }
-        if let projBadge = chart.projectionBadge {
-            drawCalloutPill(
-                text: projBadge.text,
-                in: projBadge.rect.cgRect,
-                textColor: NSColor.secondaryLabelColor,
-                tint: nil,
-                padX: 5,
-                padY: 1.5
-            )
-        }
 
-        // X-axis labels ("Window start", optional interval, "Resets in ...")
+        // 11. X-axis labels ("Start", optional interval, "Resets ...")
         let axisY = plotRect.maxY + 5
         let startAttr = NSAttributedString(
             string: chart.xStartLabel,
-            attributes: [.font: Self.axisFont, .foregroundColor: NSColor.tertiaryLabelColor]
+            attributes: [.font: Self.axisFont, .foregroundColor: NSColor.secondaryLabelColor]
         )
         let startSize = startAttr.size()
         startAttr.draw(in: CGRect(x: plotRect.minX, y: axisY, width: ceil(startSize.width), height: ceil(startSize.height)))
 
         let endAttr = NSAttributedString(
             string: chart.xEndLabel,
-            attributes: [.font: Self.axisFont, .foregroundColor: NSColor.tertiaryLabelColor]
+            attributes: [.font: Self.axisFont, .foregroundColor: NSColor.secondaryLabelColor]
         )
         let endSize = endAttr.size()
         endAttr.draw(in: CGRect(
@@ -432,7 +506,7 @@ final class UsageCardView: NSView {
         if let intervalLabel = chart.sampleIntervalLabel {
             let midAttr = NSAttributedString(
                 string: intervalLabel,
-                attributes: [.font: Self.evenFont, .foregroundColor: NSColor.tertiaryLabelColor]
+                attributes: [.font: Self.axisFont, .foregroundColor: NSColor.tertiaryLabelColor]
             )
             let midSize = midAttr.size()
             let midX = plotRect.midX - ceil(midSize.width) * 0.5
@@ -495,13 +569,12 @@ final class UsageCardView: NSView {
             string: text,
             attributes: [.font: Self.annotationFont, .foregroundColor: textColor]
         )
-        let textRect = CGRect(
-            x: rect.minX + padX,
-            y: rect.minY + padY,
-            width: rect.width - padX * 2,
-            height: rect.height - padY * 2
+        let textSize = attr.size()
+        let textPoint = CGPoint(
+            x: rect.minX + max(padX, (rect.width - textSize.width) * 0.5),
+            y: rect.minY + (rect.height - textSize.height) * 0.5
         )
-        attr.draw(in: textRect)
+        attr.draw(at: textPoint)
     }
 
     private func drawFooterRows() {
@@ -543,7 +616,7 @@ final class UsageCardView: NSView {
     }
 
     private static func secondaryAttributed(_ row: SecondaryWindowRow) -> NSAttributedString {
-        let result = NSMutableAttributedString(string: "\(row.label) ", attributes: [
+        let result = NSMutableAttributedString(string: "\(row.label): ", attributes: [
             .font: otherPrimaryFont,
             .foregroundColor: NSColor.labelColor,
         ])
