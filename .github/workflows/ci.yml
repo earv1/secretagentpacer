@@ -96,15 +96,89 @@ jobs:
           if ($p2.ExitCode -ne 0) { throw "SecretAgentPacer.exe --render-preview exited with $($p2.ExitCode)" }
           if ((Get-Item (Join-Path $previewDir "preview-dark.png")).Length -le 5000) { throw "preview-dark.png missing or too small" }
           if ((Get-Item (Join-Path $previewDir "preview-light.png")).Length -le 5000) { throw "preview-light.png missing or too small" }
-      - name: Package Windows zip
+      - name: Install WiX v5
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target\release\SecretAgentPacer.exe,target\release\pacer.exe,LICENSE,README.md -DestinationPath dist\SecretAgentPacer-windows-x64.zip -Force
+          dotnet tool install --global wix --version 5.0.2
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Upload Windows zip artifact
+      - name: Package Windows MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\scripts\package-windows-msi.ps1
+
+      - name: Smoke-test MSI install and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $msiPath = (Resolve-Path "dist\SecretAgentPacer-windows-x64.msi").Path
+          $installLog = Join-Path $env:TEMP "msi-install.log"
+          $uninstallLog = Join-Path $env:TEMP "msi-uninstall.log"
+
+          $inst = Start-Process -FilePath msiexec.exe -ArgumentList @("/i", "`"$msiPath`"", "/qn", "/l*v", "`"$installLog`"") -Wait -PassThru
+          if ($inst.ExitCode -ne 0) {
+            if (Test-Path $installLog) { Get-Content $installLog -Tail 120 | Write-Host }
+            throw "msiexec install failed with exit code $($inst.ExitCode)"
+          }
+
+          $installDir = Join-Path $env:LOCALAPPDATA "Programs\SecretAgentPacer"
+          $appExe = Join-Path $installDir "SecretAgentPacer.exe"
+          $cliExe = Join-Path $installDir "pacer.exe"
+          $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\SecretAgentPacer.lnk"
+
+          foreach ($expected in @($appExe, $cliExe, (Join-Path $installDir "LICENSE"), (Join-Path $installDir "README.md"), $shortcut)) {
+            if (-not (Test-Path -LiteralPath $expected)) {
+              if (Test-Path $installLog) { Get-Content $installLog -Tail 120 | Write-Host }
+              throw "Expected installed file missing: $expected"
+            }
+          }
+
+          $pApp = Start-Process -FilePath $appExe -ArgumentList "--version" -Wait -PassThru
+          if ($pApp.ExitCode -ne 0) { throw "Installed SecretAgentPacer.exe --version exited with $($pApp.ExitCode)" }
+          & $cliExe --version
+          if ($LASTEXITCODE -ne 0) { throw "Installed pacer.exe --version exited with $LASTEXITCODE" }
+
+          $normInstall = $installDir.TrimEnd('\').ToLowerInvariant()
+          $userPathEntries = ([Environment]::GetEnvironmentVariable("Path", "User") -split ';') |
+            Where-Object { $_ } |
+            ForEach-Object { $_.Trim().TrimEnd('\').ToLowerInvariant() }
+          if ($userPathEntries -notcontains $normInstall) {
+            throw "User PATH does not contain $installDir (actual: $([Environment]::GetEnvironmentVariable('Path', 'User')))"
+          }
+
+          # Simulate user enabling Launch at Login, then verify uninstall cleans it up
+          $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          New-Item -Path $runKey -Force | Out-Null
+          New-ItemProperty -Path $runKey -Name "SecretAgentPacer" -Value "`"$appExe`"" -PropertyType String -Force | Out-Null
+
+          $uninst = Start-Process -FilePath msiexec.exe -ArgumentList @("/x", "`"$msiPath`"", "/qn", "/l*v", "`"$uninstallLog`"") -Wait -PassThru
+          if ($uninst.ExitCode -ne 0) {
+            if (Test-Path $uninstallLog) { Get-Content $uninstallLog -Tail 120 | Write-Host }
+            throw "msiexec uninstall failed with exit code $($uninst.ExitCode)"
+          }
+
+          if (Test-Path -LiteralPath $installDir) {
+            if (Test-Path $uninstallLog) { Get-Content $uninstallLog -Tail 120 | Write-Host }
+            throw "Install directory still exists after uninstall: $installDir"
+          }
+          if (Test-Path -LiteralPath $shortcut) {
+            throw "Start Menu shortcut still exists after uninstall: $shortcut"
+          }
+          $userPathAfter = ([Environment]::GetEnvironmentVariable("Path", "User") -split ';') |
+            Where-Object { $_ } |
+            ForEach-Object { $_.Trim().TrimEnd('\').ToLowerInvariant() }
+          if ($userPathAfter -contains $normInstall) {
+            throw "User PATH still contains $installDir after uninstall"
+          }
+          $runProp = Get-ItemProperty -Path $runKey -Name "SecretAgentPacer" -ErrorAction SilentlyContinue
+          if ($null -ne $runProp) {
+            throw "HKCU Run key SecretAgentPacer was not removed on uninstall"
+          }
+
+      - name: Upload Windows MSI artifact
         uses: actions/upload-artifact@v4
         with:
           name: SecretAgentPacer-windows-x64
-          path: dist/SecretAgentPacer-windows-x64.zip
+          path: dist/SecretAgentPacer-windows-x64.msi
