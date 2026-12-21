@@ -234,6 +234,7 @@ pub fn run_tray_app(paths: WindowsPaths) -> Result<(), String> {
     let local_offset_secs = Local::now().offset().local_minus_utc();
     let login_item_enabled = autostart::is_enabled();
 
+    let host_hwnd_raw = host_hwnd as isize;
     let controller_thread = std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -254,7 +255,7 @@ pub fn run_tray_app(paths: WindowsPaths) -> Result<(), String> {
             let send_snapshot = |snapshot: UiSnapshot, effects: Vec<HostEffect>| {
                 let _ = event_tx.send(AppEvent::Snapshot { snapshot, effects });
                 unsafe {
-                    PostMessageW(host_hwnd, WM_APP_EVENT, 0, 0);
+                    PostMessageW(host_hwnd_raw as HWND, WM_APP_EVENT, 0, 0);
                 }
             };
 
