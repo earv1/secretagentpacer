@@ -9,22 +9,23 @@ Supports all 7 source types (`claude`, `codex`, `http`, `file`, `command`, `scri
 ### Build, Sign & Notarize
 
 Prerequisites (Apple Developer Program):
-- A `Developer ID Application` certificate in your login Keychain.
-- A saved `notarytool` profile (`xcrun notarytool store-credentials "SecretAgentPacer-Notary" ...`).
+- Either a local `Developer ID Application` certificate in Keychain (`SIGN_IDENTITY`) or Xcode cloud signing (`CLOUD_SIGN_TEAM_ID=<TEAMID>`).
+- Either a saved `notarytool` profile (`NOTARY_PROFILE`) or an App Store Connect API key JSON config (`ASC_API_KEY_CONFIG` with `key_id`, `issuer_id`, `key_path`).
 
 ```bash
-VERSION=0.1.0 \
+VERSION=0.1.1 \
+BUILD_NUMBER=2 \
 UNIVERSAL=true \
-SIGN_IDENTITY="Developer ID Application: <Team Name> (<TEAMID>)" \
-NOTARY_PROFILE="SecretAgentPacer-Notary" \
+CLOUD_SIGN_TEAM_ID="<TEAMID>" \
+ASC_API_KEY_CONFIG="~/.config/appstore/asc-api-key.json" \
 ./scripts/package-dmg.sh
 ```
 
 This produces:
-- `dist/SecretAgentPacer-0.1.0.dmg` (signed, hardened runtime, notarized, stapled)
-- `dist/SecretAgentPacer-0.1.0.dmg.sha256`
+- `dist/SecretAgentPacer-0.1.1.dmg` (universal arm64 + x86_64, Developer ID signed with hardened runtime, Apple notarized & stapled)
+- `dist/SecretAgentPacer-0.1.1.dmg.sha256`
 
-Update `version` and `sha256` in `packaging/homebrew/secretagentpacer.rb` and publish the DMG to GitHub Releases.
+Update `version` and `sha256` in `packaging/homebrew/secretagentpacer.rb` (and `earv1/homebrew-tap`) and publish the DMG to GitHub Releases.
 
 ## Phase 2: Mac App Store (Sandboxed)
 
@@ -43,16 +44,19 @@ Uses `Sources/SecretAgentPacer/Entitlements/AppStore.entitlements`:
 ### Build Mac App Store `.pkg`
 
 Prerequisites (Apple Developer Program + App Store Connect):
-- App ID `com.earv1.SecretAgentPacer` registered in Apple Developer Portal.
+- App ID `com.earv1.SecretAgentPacer` registered in Apple Developer Portal with a `MAC_APP_STORE` provisioning profile (`PROVISIONING_PROFILE` or `~/.config/secretagentpacer/provisioning/SecretAgentPacer_Mac_App_Store.provisionprofile`).
 - `Apple Distribution` (or `3rd Party Mac Developer Application`) and `Mac Installer Distribution` (or `3rd Party Mac Developer Installer`) certificates installed in Keychain.
+- Privacy Policy published at [`docs/PRIVACY.md`](PRIVACY.md).
 
 ```bash
-VERSION=0.1.0 \
-BUILD_NUMBER=1 \
+VERSION=0.1.1 \
+BUILD_NUMBER=2 \
+ASC_API_KEY_CONFIG="~/.config/appstore/asc-api-key.json" \
+VALIDATE_WITH_ALTOOL=true \
 ./scripts/package-mas-pkg.sh
 ```
 
-Upload `dist/SecretAgentPacer-0.1.0-MAS.pkg` via **Transporter** or `xcrun altool --upload-app`.
+Upload `dist/SecretAgentPacer-0.1.1-MAS.pkg` via **Transporter** or by passing `UPLOAD_WITH_ALTOOL=true`.
 
 ### App Review Notes Template
 > SecretAgentPacer is a menu bar utility that renders burn-down pace graphs for resetting quotas and budgets.

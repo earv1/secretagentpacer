@@ -361,7 +361,19 @@ final class StatusController: NSObject, NSMenuDelegate {
         let dir = UserScriptProvider.defaultScriptsDirectory()
             ?? FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Application Scripts/com.earv1.SecretAgentPacer", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(dir)
+        if !sandboxed {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        if FileManager.default.fileExists(atPath: dir.path), NSWorkspace.shared.open(dir) {
+            return
+        }
+        let parent = dir.deletingLastPathComponent()
+        if FileManager.default.fileExists(atPath: parent.path) {
+            NSWorkspace.shared.open(parent)
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(dir.path, forType: .string)
+        showTransientBanner("Scripts folder path copied — create \(dir.lastPathComponent) inside Application Scripts")
     }
 }

@@ -22,8 +22,7 @@ let package = Package(
         .testTarget(
             name: "PacerCoreTests",
             dependencies: ["PacerCore"],
-            path: "Tests/PacerCoreTests",
-            resources: [.copy("Fixtures")]
+            path: "Tests/PacerCoreTests"
         ),
     ]
 )
