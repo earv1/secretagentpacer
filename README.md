@@ -24,7 +24,17 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 
 ## Quick Start
 
-### Option 1: Download the DMG (Apple Silicon & Intel, macOS 14+)
+### Option 1: Homebrew (Recommended)
+
+Installs **SecretAgentPacer.app** plus the **`pacer`** CLI command:
+
+```bash
+brew install --cask --no-quarantine earv1/tap/agentpacer
+```
+
+*(The `--no-quarantine` flag skips the Gatekeeper warning while `v0.1.0` is ad-hoc signed; Apple Developer ID notarization is planned.)*
+
+### Option 2: Download the DMG (Apple Silicon & Intel, macOS 14+)
 
 1. Download **`SecretAgentPacer-0.1.0.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
 2. Open the `.dmg` and drag **SecretAgentPacer.app** into **Applications**.
@@ -34,7 +44,7 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 xattr -dr com.apple.quarantine /Applications/SecretAgentPacer.app && open /Applications/SecretAgentPacer.app
 ```
 
-### Option 2: Install from Source (No Gatekeeper Prompt)
+### Option 3: Install from Source (No Gatekeeper Prompt)
 
 Requires macOS 14+ and Xcode / Swift toolchain:
 
@@ -50,7 +60,7 @@ Or build a universal `.dmg` yourself:
 UNIVERSAL=true VERSION=0.1.0 ./scripts/package-dmg.sh
 ```
 
-A Homebrew Cask template is included at [`packaging/homebrew/secretagentpacer.rb`](packaging/homebrew/secretagentpacer.rb).
+The Homebrew Cask definition lives at [`packaging/homebrew/agentpacer.rb`](packaging/homebrew/agentpacer.rb).
 
 ### Configure with Your Coding Agent (30 seconds)
 
@@ -60,17 +70,15 @@ A Homebrew Cask template is included at [`packaging/homebrew/secretagentpacer.rb
 
 ## CLI Utilities
 
-The app binary also acts as a self-contained CLI:
+Installed via Homebrew as **`pacer`** (or invoke the app binary directly at `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer`):
 
 ```bash
-APP="/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer"
-
-"$APP" --init-config            # Create starter ~/.config/secretagentpacer/config.json
-"$APP" --validate-config        # Validate JSON schema + zero-secrets policy
-"$APP" --dump                   # Fetch all enabled meters once and print pace/projection
-"$APP" --schema                 # Print JSON Schema (Draft 2020-12) for config & PacerPayload
-"$APP" --agent-prompt           # Print the Agent Setup Prompt
-"$APP" --render-preview ./out   # Render dark & light menu preview PNGs
+pacer --init-config            # Create starter ~/.config/secretagentpacer/config.json
+pacer --validate-config        # Validate JSON schema + zero-secrets policy
+pacer --dump                   # Fetch all enabled meters once and print pace/projection
+pacer --schema                 # Print JSON Schema (Draft 2020-12) for config & PacerPayload
+pacer --agent-prompt           # Print the Agent Setup Prompt
+pacer --render-preview ./out   # Render dark & light menu preview PNGs
 ```
 
 ## Minimal Universal JSON Payload (`PacerPayload`)
