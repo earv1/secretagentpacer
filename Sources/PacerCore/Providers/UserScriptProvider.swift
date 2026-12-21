@@ -61,7 +61,48 @@ public struct UserScriptProvider: UsageProvider, ConfigurableProvider {
         return try PacerPayload.parse(output, meterID: meterID, defaultSource: sourceLabel, now: now)
     }
 
+    static func runUserUnixTaskSync(
+        scriptName: String,
+        arguments: [String],
+        timeout: TimeInterval,
+        scriptsDirectoryOverride: URL? = nil
+    ) throws -> Data {
+        guard !scriptName.isEmpty, !scriptName.contains("/"), !scriptName.contains("..") else {
+            throw ProviderError("Invalid script filename \"\(scriptName)\"")
+        }
+        guard let dir = scriptsDirectoryOverride ?? defaultScriptsDirectory() else {
+            throw ProviderError("Application Scripts directory is unavailable")
+        }
+        let scriptURL = dir.appendingPathComponent(scriptName)
+        guard FileManager.default.fileExists(atPath: scriptURL.path) else {
+            throw ProviderError("Script \"\(scriptName)\" not found in \(dir.path)")
+        }
+
+        let sem = DispatchSemaphore(value: 0)
+        var captured: Result<Data, Error>!
+        Task.detached {
+            do {
+                let data = try await executeUserUnixTask(
+                    url: scriptURL,
+                    scriptName: scriptName,
+                    arguments: arguments,
+                    timeout: timeout
+                )
+                captured = .success(data)
+            } catch {
+                captured = .failure(error)
+            }
+            sem.signal()
+        }
+        sem.wait()
+        return try captured.get()
+    }
+
     private func runUserUnixTask(url: URL, arguments: [String], timeout: TimeInterval) async throws -> Data {
+        try await Self.executeUserUnixTask(url: url, scriptName: scriptName, arguments: arguments, timeout: timeout)
+    }
+
+    private static func executeUserUnixTask(url: URL, scriptName: String, arguments: [String], timeout: TimeInterval) async throws -> Data {
         let task: NSUserUnixTask
         do {
             task = try NSUserUnixTask(url: url)
@@ -106,7 +147,7 @@ public struct UserScriptProvider: UsageProvider, ConfigurableProvider {
             }
 
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
-                finish(.failure(ProviderError("Script \"\(self.scriptName)\" timed out after \(Int(timeout))s")))
+                finish(.failure(ProviderError("Script \"\(scriptName)\" timed out after \(Int(timeout))s")))
             }
 
             task.execute(withArguments: arguments) { error in
@@ -119,9 +160,9 @@ public struct UserScriptProvider: UsageProvider, ConfigurableProvider {
                 if let error {
                     let errMsg = String(decoding: stderrBuffer.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                     let suffix = errMsg.isEmpty ? error.localizedDescription : String(errMsg.prefix(160))
-                    finish(.failure(ProviderError("Script \"\(self.scriptName)\" failed: \(suffix)")))
+                    finish(.failure(ProviderError("Script \"\(scriptName)\" failed: \(suffix)")))
                 } else if stdoutBuffer.overflowed {
-                    finish(.failure(ProviderError("Script \"\(self.scriptName)\" output exceeded \(Self.maxOutputBytes / 1024) KB")))
+                    finish(.failure(ProviderError("Script \"\(scriptName)\" output exceeded \(Self.maxOutputBytes / 1024) KB")))
                 } else {
                     finish(.success(stdoutBuffer.data))
                 }

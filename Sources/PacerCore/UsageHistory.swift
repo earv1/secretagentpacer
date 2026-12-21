@@ -1,3 +1,4 @@
+import CPacerFFI
 import Foundation
 
 /// A single recorded usage measurement at a point in time.
@@ -40,12 +41,33 @@ public struct MeterWindowHistory: Codable, Equatable, Sendable {
     }
 }
 
+private struct HistoryInitReq: Encodable {
+    let filePath: String?
+}
+
+private struct HistoryRecordReq: Encodable {
+    let op = "record"
+    let snapshot: UsageSnapshot
+    let now: Date
+}
+
+private struct HistorySamplesReq: Encodable {
+    let op = "samples"
+    let meterId: MeterID
+    let snapshot: UsageSnapshot
+}
+
+private struct HistoryFallbackReq: Encodable {
+    let op = "fallbackSnapshot"
+    let meterId: MeterID
+}
+
 /// Persists per-meter quota measurements for the current window (no secrets).
 public final class UsageHistoryStore {
     public static let maxSamplesPerMeter = 1000
 
     private let fileURL: URL?
-    private var histories: [String: MeterWindowHistory]
+    private let handle: OpaquePointer?
 
     /// Uses Application Support (automatically inside the sandbox container when sandboxed).
     public static func defaultURL() -> URL {
@@ -58,205 +80,67 @@ public final class UsageHistoryStore {
 
     public init(fileURL: URL? = nil) {
         self.fileURL = fileURL
-        if let fileURL {
-            self.histories = Self.load(from: fileURL)
+        let initReq = HistoryInitReq(filePath: fileURL?.path)
+        if let data = try? RustBridge.makeEncoder().encode(initReq),
+           let str = String(data: data, encoding: .utf8) {
+            self.handle = str.withCString { pacer_history_new($0) }
         } else {
-            self.histories = [:]
+            self.handle = pacer_history_new("{\"filePath\":null}")
+        }
+    }
+
+    deinit {
+        if let handle {
+            pacer_history_free(handle)
         }
     }
 
     /// Records a snapshot's measurement for its current quota window.
     public func record(_ snapshot: UsageSnapshot, now: Date = Date()) {
-        guard let window = WindowSecondsLimit.validated(snapshot.windowSeconds), let resetsAt = snapshot.resetsAt else {
-            return
-        }
-
-        let key = snapshot.meterID.rawValue
-        let sampleTime = min(snapshot.observedAt, now)
-        let used = min(100, max(0, snapshot.usedPercent))
-        let windowStart = resetsAt.addingTimeInterval(-window)
-
-        // Skip readings far outside the window bounds.
-        if sampleTime < windowStart.addingTimeInterval(-300) || sampleTime > resetsAt.addingTimeInterval(300) {
-            return
-        }
-
-        var history: MeterWindowHistory
-        var metadataChanged = false
-        if let existing = histories[key], existing.matches(windowSeconds: window, resetsAt: resetsAt) {
-            history = existing
-            if history.resetsAt != resetsAt || history.windowSeconds != window ||
-                history.detail != snapshot.detail || history.source != snapshot.source {
-                history.resetsAt = resetsAt
-                history.windowSeconds = window
-                history.detail = snapshot.detail
-                history.source = snapshot.source
-                metadataChanged = true
-            }
-        } else {
-            history = MeterWindowHistory(
-                windowSeconds: window,
-                resetsAt: resetsAt,
-                samples: [],
-                detail: snapshot.detail,
-                source: snapshot.source
-            )
-            metadataChanged = true
-        }
-
-        // If the meter provides historical samples (e.g. from a time-series API or script),
-        // merge them cleanly with existing samples.
-        if !snapshot.historicalSamples.isEmpty {
-            let minSampleTime = windowStart.addingTimeInterval(-300)
-            let maxSampleTime = min(resetsAt.addingTimeInterval(300), now.addingTimeInterval(60))
-            var combined = history.samples
-            combined.append(contentsOf: snapshot.historicalSamples)
-            combined.append(UsageSample(timestamp: sampleTime, usedPercent: used))
-
-            let filtered = combined
-                .filter { $0.timestamp >= minSampleTime && $0.timestamp <= maxSampleTime }
-                .map { UsageSample(timestamp: $0.timestamp, usedPercent: min(100, max(0, $0.usedPercent))) }
-                .sorted { $0.timestamp < $1.timestamp }
-
-            let unchangedInterval = max(300, min(1800, window / 200))
-            var merged: [UsageSample] = []
-            merged.reserveCapacity(filtered.count)
-            for candidate in filtered {
-                if let last = merged.last {
-                    if last.usedPercent >= 25 && candidate.usedPercent < last.usedPercent - 20 {
-                        merged = [candidate]
-                        continue
-                    }
-                    if last.usedPercent >= 100 && candidate.usedPercent >= 100 {
-                        continue
-                    }
-                    if candidate.timestamp <= last.timestamp {
-                        continue
-                    }
-                    let delta = abs(candidate.usedPercent - last.usedPercent)
-                    let shouldKeep = (candidate.usedPercent >= 100) || (delta >= 0.1) || (candidate.timestamp.timeIntervalSince(last.timestamp) >= unchangedInterval)
-                    guard shouldKeep else { continue }
-                }
-                merged.append(candidate)
-            }
-            if merged.count > Self.maxSamplesPerMeter {
-                merged = Self.compactSamples(merged, limit: Self.maxSamplesPerMeter)
-            }
-            if merged != history.samples || metadataChanged {
-                history.samples = merged
-                histories[key] = history
-                saveIfNeeded()
-            }
-            return
-        }
-
-        // Detect an unexpected quota reset within a matching window (sharp drop in usage).
-        if let last = history.samples.last, last.usedPercent >= 25 && used < last.usedPercent - 20 {
-            history.samples = []
-        }
-
-        if let last = history.samples.last {
-            if last.usedPercent >= 100 && used >= 100 {
-                histories[key] = history
-                if metadataChanged { saveIfNeeded() }
-                return
-            }
-            if sampleTime <= last.timestamp {
-                histories[key] = history
-                if metadataChanged { saveIfNeeded() }
-                return
-            }
-            let delta = abs(used - last.usedPercent)
-            let unchangedInterval = max(300, min(1800, window / 200))
-            let shouldRecord = (used >= 100) || (delta >= 0.1) || (sampleTime.timeIntervalSince(last.timestamp) >= unchangedInterval)
-            guard shouldRecord else {
-                histories[key] = history
-                if metadataChanged { saveIfNeeded() }
-                return
-            }
-        }
-
-        history.samples.append(UsageSample(timestamp: sampleTime, usedPercent: used))
-        if history.samples.count > Self.maxSamplesPerMeter {
-            history.samples = Self.compactSamples(history.samples, limit: Self.maxSamplesPerMeter)
-        }
-        histories[key] = history
-        saveIfNeeded()
-    }
-
-    public func samples(for meterID: MeterID, matching snapshot: UsageSnapshot) -> [UsageSample] {
-        guard let window = WindowSecondsLimit.validated(snapshot.windowSeconds), let resetsAt = snapshot.resetsAt else {
-            return []
-        }
-        guard let history = histories[meterID.rawValue],
-              history.matches(windowSeconds: window, resetsAt: resetsAt) else {
-            return []
-        }
-        return history.samples
-    }
-
-    public func storedHistory(for meterID: MeterID) -> MeterWindowHistory? {
-        histories[meterID.rawValue]
-    }
-
-    public func fallbackSnapshot(for meterID: MeterID) -> UsageSnapshot? {
-        guard let history = histories[meterID.rawValue],
-              WindowSecondsLimit.validated(history.windowSeconds) != nil,
-              let last = history.samples.last else {
-            return nil
-        }
-        return UsageSnapshot(
-            meterID: meterID,
-            usedPercent: last.usedPercent,
-            windowSeconds: history.windowSeconds,
-            resetsAt: history.resetsAt,
-            detail: history.detail,
-            source: history.source ?? "cached",
-            observedAt: last.timestamp,
-            fetchedAt: last.timestamp,
-            others: []
+        guard let handle else { return }
+        let _: Bool? = try? RustBridge.callHandleJSON(
+            handle,
+            pacer_history_call,
+            req: HistoryRecordReq(snapshot: snapshot, now: now)
         )
     }
 
-    private static func compactSamples(_ samples: [UsageSample], limit: Int) -> [UsageSample] {
-        guard samples.count > limit, limit >= 2 else { return samples }
-        let innerCount = limit - 2
-        let sourceInner = samples.count - 2
-        var result: [UsageSample] = [samples[0]]
-        result.reserveCapacity(limit)
-        for i in 0..<innerCount {
-            let idx = 1 + Int((Double(i) / Double(max(1, innerCount - 1))) * Double(sourceInner - 1))
-            result.append(samples[idx])
-        }
-        result.append(samples[samples.count - 1])
-        return result
+    public func samples(for meterID: MeterID, matching snapshot: UsageSnapshot) -> [UsageSample] {
+        guard let handle else { return [] }
+        return (try? RustBridge.callHandleJSON(
+            handle,
+            pacer_history_call,
+            req: HistorySamplesReq(meterId: meterID, snapshot: snapshot)
+        )) ?? []
     }
 
-    private static func load(from url: URL) -> [String: MeterWindowHistory] {
-        guard let data = try? Data(contentsOf: url) else { return [:] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let decoded = (try? decoder.decode([String: MeterWindowHistory].self, from: data)) ?? [:]
-        return decoded.filter { WindowSecondsLimit.validated($0.value.windowSeconds) != nil }
+    public func storedHistory(for meterID: MeterID) -> MeterWindowHistory? {
+        if let fileURL,
+           let data = try? Data(contentsOf: fileURL),
+           let decoded = try? RustBridge.makeDecoder().decode([String: MeterWindowHistory].self, from: data),
+           let hit = decoded[meterID.rawValue] {
+            return hit
+        }
+        guard let snap = fallbackSnapshot(for: meterID),
+              let window = snap.windowSeconds,
+              let resetsAt = snap.resetsAt else {
+            return nil
+        }
+        return MeterWindowHistory(
+            windowSeconds: window,
+            resetsAt: resetsAt,
+            samples: samples(for: meterID, matching: snap),
+            detail: snap.detail,
+            source: snap.source
+        )
     }
 
-    private func saveIfNeeded() {
-        guard let fileURL else { return }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard var data = try? encoder.encode(histories) else { return }
-        if data.last != UInt8(ascii: "\n") {
-            data.append(UInt8(ascii: "\n"))
-        }
-        do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try data.write(to: fileURL, options: .atomic)
-        } catch {
-            // Non-fatal: history persistence should never disrupt menu bar refreshes.
-        }
+    public func fallbackSnapshot(for meterID: MeterID) -> UsageSnapshot? {
+        guard let handle else { return nil }
+        return try? RustBridge.callHandleJSON(
+            handle,
+            pacer_history_call,
+            req: HistoryFallbackReq(meterId: meterID)
+        )
     }
 }

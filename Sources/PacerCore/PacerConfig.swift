@@ -1,3 +1,4 @@
+import CPacerFFI
 import Foundation
 
 public enum ConfigError: Error, Equatable, Sendable, LocalizedError {
@@ -443,8 +444,9 @@ public struct PacerConfig: Codable, Equatable, Sendable {
         ),
     ]
 
-    public static func defaultConfig(sandboxed _: Bool) -> PacerConfig {
-        PacerConfig(
+    public static func defaultConfig(sandboxed: Bool) -> PacerConfig {
+        struct Req: Encodable { let sandboxed: Bool }
+        return (try? RustBridge.callJSON(pacer_config_default, req: Req(sandboxed: sandboxed))) ?? PacerConfig(
             version: currentVersion,
             enabled: true,
             demoMode: false,
@@ -493,15 +495,13 @@ public struct PacerConfig: Codable, Equatable, Sendable {
     public static func expandPath(_ raw: String,
                                   relativeTo baseDir: URL? = nil,
                                   home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed == "~" { return home.path }
-        if trimmed.hasPrefix("~/") {
-            return home.appendingPathComponent(String(trimmed.dropFirst(2))).path
+        struct Req: Encodable {
+            let path: String
+            let baseDir: String?
+            let homeDir: String?
         }
-        if !trimmed.hasPrefix("/"), let baseDir {
-            return baseDir.appendingPathComponent(trimmed).standardizedFileURL.path
-        }
-        return trimmed
+        let req = Req(path: raw, baseDir: baseDir?.path, homeDir: home.path)
+        return (try? RustBridge.callJSON(pacer_config_expand_path, req: req)) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public func withWidgetEnabled(_ flag: Bool) -> PacerConfig {
@@ -548,136 +548,30 @@ public struct PacerConfig: Codable, Equatable, Sendable {
     }
 
     public static func parse(data: Data) throws -> PacerConfig {
-        let rawObj: Any
+        struct Req: Encodable { let jsonBase64: String }
         do {
-            rawObj = try JSONSerialization.jsonObject(with: data)
+            return try RustBridge.callJSON(pacer_config_parse, req: Req(jsonBase64: data.base64EncodedString()))
         } catch {
-            throw ConfigError.invalidJSON(error.localizedDescription)
+            throw RustBridge.mapConfigError(error)
         }
-        guard let root = rawObj as? [String: Any] else {
-            throw ConfigError.invalidJSON("Root value must be a JSON object")
-        }
-
-        // Strict zero-inline-secrets scan BEFORE decoding.
-        try rejectSecrets(in: root, path: "$")
-
-        let config: PacerConfig
-        do {
-            config = try JSONDecoder().decode(PacerConfig.self, from: data)
-        } catch {
-            throw ConfigError.invalidJSON(error.localizedDescription)
-        }
-
-        if let v = config.version, v != currentVersion {
-            throw ConfigError.unsupportedVersion(v)
-        }
-        return config
     }
 
     public func validate(sandboxed: Bool = false) -> [String] {
-        var issues: [String] = []
-        if let v = version, v != Self.currentVersion {
-            issues.append("Unsupported version \(v) (expected \(Self.currentVersion))")
+        struct Req: Encodable {
+            let config: PacerConfig
+            let sandboxed: Bool
         }
-        if let r = refreshIntervalSeconds, r < 15 {
-            issues.append("refreshIntervalSeconds must be >= 15")
-        }
-        var seenIDs: Set<String> = []
-        for (idx, meter) in meters.enumerated() {
-            let rawID = meter.id.rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if rawID.isEmpty {
-                issues.append("meters[\(idx)].id must not be empty")
-            } else if !seenIDs.insert(rawID).inserted {
-                issues.append("Duplicate meter id \"\(rawID)\"")
-            }
-            if meter.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                issues.append("meters[\(idx)].name must not be empty")
-            }
-
-            let src = meter.source
-            switch src.type {
-            case .claude, .codex:
-                if sandboxed {
-                    issues.append("Meter \"\(rawID)\" uses preset \"\(src.type.rawValue)\" which requires the Direct build; in the Mac App Store sandbox use \"http\", \"file\", or \"script\"")
-                }
-            case .command:
-                if sandboxed {
-                    issues.append("Meter \"\(rawID)\" uses \"command\" which requires the Direct build; in the Mac App Store sandbox use \"script\" (Application Scripts) instead")
-                } else if (src.command ?? []).isEmpty {
-                    issues.append("Meter \"\(rawID)\" source.command must be a non-empty array")
-                }
-            case .file:
-                let p = src.path?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if p.isEmpty {
-                    issues.append("Meter \"\(rawID)\" source.path must not be empty")
-                }
-            case .http:
-                let u = src.url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard let parsed = URL(string: u), let scheme = parsed.scheme?.lowercased(),
-                      (scheme == "https" || scheme == "http"), parsed.host != nil else {
-                    issues.append("Meter \"\(rawID)\" source.url must be a valid http(s) URL")
-                    break
-                }
-                if let m = src.method?.uppercased(), !["GET", "POST"].contains(m) {
-                    issues.append("Meter \"\(rawID)\" source.method must be GET or POST")
-                }
-            case .script:
-                let s = src.script?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if s.isEmpty || s.contains("/") || s.contains("..") {
-                    issues.append("Meter \"\(rawID)\" source.script must be a filename inside Application Scripts (no path separators)")
-                }
-            case .grafana:
-                let u = src.url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard let parsed = URL(string: u), let scheme = parsed.scheme?.lowercased(),
-                      (scheme == "https" || scheme == "http"), parsed.host != nil else {
-                    issues.append("Meter \"\(rawID)\" source.url must be a valid http(s) URL")
-                    break
-                }
-                let uid = src.datasourceUid?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if uid.isEmpty {
-                    issues.append("Meter \"\(rawID)\" source.datasourceUid must not be empty")
-                }
-                let rawSql = src.rawSql?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let expr = src.expr?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if !rawSql.isEmpty && !expr.isEmpty {
-                    issues.append("Meter \"\(rawID)\" cannot set both source.rawSql and source.expr")
-                }
-                let isCustomQuery = !rawSql.isEmpty || !expr.isEmpty
-                if !isCustomQuery {
-                    let prefix = src.bucketPrefix?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let exactID = src.bucketId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    if prefix.isEmpty && exactID.isEmpty {
-                        issues.append("Meter \"\(rawID)\" must set source.rawSql, source.expr, source.bucketPrefix, or source.bucketId")
-                    }
-                    if let rawTable = src.table?.trimmingCharacters(in: .whitespacesAndNewlines), !rawTable.isEmpty,
-                       !GrafanaProvider.isSafeSQLIdentifier(rawTable) {
-                        issues.append("Meter \"\(rawID)\" source.table must be a valid SQL identifier (letters, digits, underscores, dots)")
-                    }
-                }
-                if let fixedWindow = src.grafanaFields?.fixedWindowSeconds, fixedWindow <= 0 {
-                    issues.append("Meter \"\(rawID)\" source.grafanaFields.fixedWindowSeconds must be > 0")
-                }
-                if let days = src.lookbackDays, (days < 1 || days > 30) {
-                    issues.append("Meter \"\(rawID)\" source.lookbackDays must be between 1 and 30")
-                }
-                if let staleMins = src.staleNoteMinutes, staleMins < 0 {
-                    issues.append("Meter \"\(rawID)\" source.staleNoteMinutes must be >= 0")
-                }
-            case .demo:
-                break
-            }
-        }
-        return issues
+        return (try? RustBridge.callJSON(pacer_config_validate, req: Req(config: self, sandboxed: sandboxed))) ?? []
     }
 
     public func encodePretty() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        var data = try encoder.encode(self)
-        if data.last != UInt8(ascii: "\n") {
-            data.append(UInt8(ascii: "\n"))
+        struct Req: Encodable { let config: PacerConfig }
+        do {
+            let str: String = try RustBridge.callJSON(pacer_config_encode_pretty, req: Req(config: self))
+            return Data(str.utf8)
+        } catch {
+            throw RustBridge.mapConfigError(error)
         }
-        return data
     }
 
     public func save(to url: URL) throws {
@@ -697,273 +591,20 @@ public struct PacerConfig: Codable, Equatable, Sendable {
 
     // MARK: - Strict Secret Rejection
 
-    private static let allowedIndirectKeyNames: Set<String> = [
-        "tokenfile", "keychainservice", "keychainaccount",
-        "authpath", "credentialspath", "sessionsdir",
-        "header", "prefix", "env",
-    ]
-
-    private static let forbiddenKeyNames: Set<String> = [
-        "apikey", "api_key", "token", "accesstoken", "access_token",
-        "refreshtoken", "refresh_token", "secret", "clientsecret", "client_secret",
-        "password", "passwd", "bearer", "authorization", "cookie",
-        "privatekey", "private_key", "sessionkey", "session_key",
-    ]
-
-    private static func rejectSecrets(in value: Any, path: String) throws {
-        if let dict = value as? [String: Any] {
-            for (rawKey, child) in dict {
-                let norm = rawKey.lowercased().replacingOccurrences(of: "-", with: "")
-                let childPath = "\(path).\(rawKey)"
-                if !allowedIndirectKeyNames.contains(norm) {
-                    if forbiddenKeyNames.contains(norm) ||
-                        norm.hasSuffix("apikey") ||
-                        norm.hasSuffix("secret") ||
-                        norm.hasSuffix("password") ||
-                        norm.hasSuffix("token") {
-                        // Allow "auth" object itself (which holds tokenFile/env/keychainAccount).
-                        throw ConfigError.secretNotAllowed(path: childPath)
-                    }
-                }
-                if norm == "headers", let headers = child as? [String: Any] {
-                    try rejectSecretHeaders(headers, path: childPath)
-                }
-                if norm.hasSuffix("url"), let urlString = child as? String, urlCarriesCredentials(urlString) {
-                    throw ConfigError.secretNotAllowed(path: childPath)
-                }
-                try rejectSecrets(in: child, path: childPath)
-            }
-        } else if let arr = value as? [Any] {
-            for (idx, child) in arr.enumerated() {
-                try rejectSecrets(in: child, path: "\(path)[\(idx)]")
-            }
-        } else if let str = value as? String {
-            if looksLikeInlineSecret(str) {
-                throw ConfigError.secretNotAllowed(path: path)
-            }
-        }
-    }
-
-    private static let secretHeaderNameFragments = ["key", "auth", "token", "secret"]
-
-    /// Custom headers carrying auth must come from `auth: { tokenFile / env / keychainAccount }`.
-    private static func rejectSecretHeaders(_ headers: [String: Any], path: String) throws {
-        for (name, value) in headers {
-            let lower = name.lowercased()
-            guard secretHeaderNameFragments.contains(where: { lower.contains($0) }) else { continue }
-            if let str = value as? String, str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-            throw ConfigError.secretNotAllowed(path: "\(path).\(name)")
-        }
-    }
-
-    private static let secretQueryParameterNames: Set<String> = [
-        "api_key", "apikey", "token", "access_token", "secret", "auth", "key", "password", "client_secret",
-    ]
-
     /// True for URLs embedding `user:password@host` or secret-looking query parameters.
     public static func urlCarriesCredentials(_ urlString: String) -> Bool {
-        guard let comps = URLComponents(string: urlString.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            return false
-        }
-        if comps.user != nil || comps.password != nil { return true }
-        for item in comps.queryItems ?? [] where secretQueryParameterNames.contains(item.name.lowercased()) {
-            return true
-        }
-        return false
+        struct Req: Encodable { let kind: String; let value: String }
+        return (try? RustBridge.callJSON(pacer_config_check_secret, req: Req(kind: "url", value: urlString))) ?? false
     }
 
     public static func looksLikeInlineSecret(_ value: String) -> Bool {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 8 else { return false }
-
-        let prefixes = [
-            "sk-", "sk_live_", "sk_test_", "pk_live_", "ghp_", "gho_", "ghu_", "ghs_",
-            "glsa_", "xoxb-", "xoxp-", "AIza", "AKIA",
-        ]
-        for p in prefixes where trimmed.hasPrefix(p) {
-            return true
-        }
-        // "Bearer "/"Basic " are common English words ("Basic plan"): only treat them as secrets
-        // when followed by a single token-like payload (no spaces; >= 12 chars for Bearer, >= 16 for Basic).
-        for (p, minPayload) in [("Bearer ", 12), ("Basic ", 16)] where trimmed.hasPrefix(p) {
-            let payload = trimmed.dropFirst(p.count)
-            if payload.count >= minPayload, !payload.contains(where: { $0.isWhitespace }) {
-                return true
-            }
-        }
-        // Detect JWTs (three base64url segments starting with eyJ)
-        if trimmed.hasPrefix("eyJ") {
-            let parts = trimmed.split(separator: ".")
-            if parts.count == 3, parts[0].count >= 10, parts[1].count >= 10 {
-                return true
-            }
-        }
-        return false
+        struct Req: Encodable { let kind: String; let value: String }
+        return (try? RustBridge.callJSON(pacer_config_check_secret, req: Req(kind: "inline", value: value))) ?? false
     }
 
     // MARK: - JSON Schema Output
 
     public static func jsonSchema() -> String {
-        """
-        {
-          "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "$id": "https://github.com/earv1/secretagentpacer/schemas/config.v1.json",
-          "title": "SecretAgentPacer Config",
-          "description": "Configuration for SecretAgentPacer menu bar burn-down graphs. Raw secrets/tokens are strictly rejected; use tokenFile, env, or keychainAccount.",
-          "type": "object",
-          "properties": {
-            "version": { "type": "integer", "const": 1 },
-            "enabled": { "type": "boolean", "default": true },
-            "demoMode": { "type": "boolean", "default": false },
-            "refreshIntervalSeconds": { "type": "number", "minimum": 15, "default": 300 },
-            "thresholds": {
-              "type": "object",
-              "properties": {
-                "amberProjected": { "type": "number", "default": 60 },
-                "redProjected": { "type": "number", "default": 100 },
-                "redUsed": { "type": "number", "default": 90 },
-                "staleAfterSeconds": { "type": "number", "default": 1800 },
-                "minElapsedFraction": { "type": "number", "minimum": 0.001, "maximum": 1, "default": 0.05 }
-              }
-            },
-            "meters": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["id", "name", "source"],
-                "properties": {
-                  "id": { "type": "string", "minLength": 1 },
-                  "name": { "type": "string", "minLength": 1 },
-                  "enabled": { "type": "boolean", "default": true },
-                  "source": {
-                    "type": "object",
-                    "required": ["type"],
-                    "properties": {
-                      "type": { "enum": ["claude", "codex", "file", "http", "command", "script", "grafana", "demo"] },
-                      "credentialsPath": { "type": "string" },
-                      "keychainService": { "type": "string" },
-                      "authPath": { "type": "string" },
-                      "sessionsDir": { "type": "string" },
-                      "path": { "type": "string", "description": "JSON file path emitting a PacerPayload" },
-                      "url": { "type": "string", "format": "uri" },
-                      "method": { "enum": ["GET", "POST"], "default": "GET" },
-                      "headers": { "type": "object", "additionalProperties": { "type": "string" } },
-                      "body": { "type": "string" },
-                      "auth": {
-                        "type": "object",
-                        "properties": {
-                          "header": { "type": "string", "default": "Authorization" },
-                          "prefix": { "type": "string", "default": "Bearer " },
-                          "tokenFile": { "type": "string", "description": "Path to chmod 600 file holding the token" },
-                          "env": { "type": "string", "description": "Environment variable name (Direct build)" },
-                          "keychainAccount": { "type": "string", "description": "Account in SecretAgentPacer Keychain service" }
-                        }
-                      },
-                      "extract": {
-                        "type": "object",
-                        "description": "JSONPath dot/bracket paths when HTTP response is not already a PacerPayload",
-                        "properties": {
-                          "usedPercent": { "type": "string" },
-                          "remainingPercent": { "type": "string" },
-                          "used": { "type": "string" },
-                          "limit": { "type": "string" },
-                          "percentScale": { "type": "number", "default": 1 },
-                          "windowSeconds": { "type": "string" },
-                          "fixedWindowSeconds": { "type": "number" },
-                          "resetsAt": { "type": "string" },
-                          "observedAt": { "type": "string" },
-                          "detail": { "type": "string" },
-                          "note": { "type": "string" },
-                          "historyTimestamps": { "type": "string" },
-                          "historyValues": { "type": "string" },
-                          "historyValuesAreRemaining": { "type": "boolean" }
-                        }
-                      },
-                      "command": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
-                      "script": { "type": "string", "description": "Filename inside ~/Library/Application Scripts/com.earv1.SecretAgentPacer/" },
-                      "arguments": { "type": "array", "items": { "type": "string" } },
-                      "datasourceUid": { "type": "string", "description": "Grafana datasource UID for type=grafana" },
-                      "datasourceType": { "type": "string", "description": "Grafana datasource type (e.g. 'postgres', 'prometheus', 'influxdb', 'grafana-postgresql-datasource')" },
-                      "rawSql": { "type": "string", "description": "Custom SQL query template for SQL datasources (supports ${from}, ${to}, ${fromEpoch}, ${toEpoch}, ${lookbackDays}, and Grafana $__timeFilter macros)" },
-                      "expr": { "type": "string", "description": "PromQL, Flux, or generic query expression for time-series datasources" },
-                      "format": { "enum": ["table", "time_series"], "description": "Grafana query response format (defaults to 'table' for SQL and 'time_series' for expr)" },
-                      "grafanaFields": {
-                        "type": "object",
-                        "description": "Column and frame field mapping for custom Grafana queries",
-                        "properties": {
-                          "timestampColumn": { "type": "string" },
-                          "valueColumn": { "type": "string" },
-                          "valueKind": { "enum": ["remainingFraction", "remainingPercent", "usedPercent", "usedFraction"] },
-                          "resetTimeColumn": { "type": "string" },
-                          "labelColumn": { "type": "string" },
-                          "groupColumn": { "type": "string" },
-                          "windowKindColumn": { "type": "string" },
-                          "filterColumn": { "type": "string" },
-                          "filterValue": { "type": "string" },
-                          "filterPrefix": { "type": "string" },
-                          "metricLabels": { "type": "object", "additionalProperties": { "type": "string" } },
-                          "fixedWindowSeconds": { "type": "number", "exclusiveMinimum": 0 }
-                        }
-                      },
-                      "table": { "type": "string", "description": "SQL table name for default table query mode" },
-                      "bucketPrefix": { "type": "string", "description": "Filter rows/series by bucket/label prefix" },
-                      "bucketId": { "type": "string", "description": "Exact bucket/label ID to match" },
-                      "lookbackDays": { "type": "integer", "minimum": 1, "maximum": 30, "default": 8 },
-                      "staleNoteMinutes": { "type": "number", "minimum": 0, "default": 45 },
-                      "profile": { "enum": ["onPace", "ahead", "heavy"] },
-                      "timeoutSeconds": { "type": "number", "default": 20 },
-                      "sourceLabel": { "type": "string" }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "$defs": {
-            "PacerPayload": {
-              "title": "Universal PacerPayload JSON",
-              "description": "JSON printed by command/script or stored in file/http response",
-              "type": "object",
-              "properties": {
-                "usedPercent": { "type": "number", "description": "0..100 (or provide remainingPercent, or used + limit)" },
-                "remainingPercent": { "type": "number" },
-                "used": { "type": "number" },
-                "limit": { "type": "number" },
-                "windowSeconds": { "type": "number", "description": "e.g. 604800 for 7d, 18000 for 5h" },
-                "resetsAt": { "type": ["string", "number"], "description": "ISO-8601 timestamp or Unix epoch seconds/ms" },
-                "observedAt": { "type": ["string", "number"] },
-                "detail": { "type": "string" },
-                "source": { "type": "string" },
-                "note": { "type": "string" },
-                "others": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": ["label"],
-                    "properties": {
-                      "label": { "type": "string" },
-                      "usedPercent": { "type": "number" },
-                      "remainingPercent": { "type": "number" },
-                      "resetsAt": { "type": ["string", "number"] }
-                    }
-                  }
-                },
-                "history": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": ["timestamp"],
-                    "properties": {
-                      "timestamp": { "type": ["string", "number"] },
-                      "usedPercent": { "type": "number" },
-                      "remainingPercent": { "type": "number" }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-        """
+        (try? RustBridge.callVoidJSON(pacer_config_schema)) ?? "{}"
     }
 }

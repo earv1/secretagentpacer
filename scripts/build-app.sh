@@ -38,11 +38,13 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 if [[ "$UNIVERSAL" == "true" ]]; then
+  "$ROOT/scripts/build-rust-macos.sh" --universal
   echo "Building universal binary (arm64 + x86_64)..."
   swift build --package-path "$ROOT" -c release --arch arm64 --arch x86_64
   BIN_DIR="$(swift build --package-path "$ROOT" -c release --arch arm64 --arch x86_64 --show-bin-path)"
   BIN="$BIN_DIR/SecretAgentPacer"
 else
+  "$ROOT/scripts/build-rust-macos.sh" --host-only
   echo "Building release binary..."
   swift build --package-path "$ROOT" -c release
   BIN_DIR="$(swift build --package-path "$ROOT" -c release --show-bin-path)"

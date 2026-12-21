@@ -42,7 +42,7 @@ public struct UsageWindow: Equatable, Codable, Sendable {
     }
 }
 
-public struct UsageSnapshot: Equatable, Sendable {
+public struct UsageSnapshot: Equatable, Codable, Sendable {
     public var meterID: MeterID
     public var usedPercent: Double          // 0...100 (may exceed 100 if API says so)
     public var windowSeconds: TimeInterval? // nil = unknown
@@ -81,9 +81,29 @@ public struct UsageSnapshot: Equatable, Sendable {
         self.others = others
         self.historicalSamples = historicalSamples
     }
+
+    enum CodingKeys: String, CodingKey {
+        case meterID, usedPercent, windowSeconds, windowInferred, resetsAt, detail, source, note, observedAt, fetchedAt, others, historicalSamples
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        meterID = try c.decode(MeterID.self, forKey: .meterID)
+        usedPercent = try c.decode(Double.self, forKey: .usedPercent)
+        windowSeconds = try c.decodeIfPresent(TimeInterval.self, forKey: .windowSeconds)
+        windowInferred = try c.decodeIfPresent(Bool.self, forKey: .windowInferred) ?? false
+        resetsAt = try c.decodeIfPresent(Date.self, forKey: .resetsAt)
+        detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        source = try c.decode(String.self, forKey: .source)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        observedAt = try c.decode(Date.self, forKey: .observedAt)
+        fetchedAt = try c.decode(Date.self, forKey: .fetchedAt)
+        others = try c.decodeIfPresent([UsageWindow].self, forKey: .others) ?? []
+        historicalSamples = try c.decodeIfPresent([UsageSample].self, forKey: .historicalSamples) ?? []
+    }
 }
 
-public struct ProviderState: Equatable, Sendable {
+public struct ProviderState: Equatable, Codable, Sendable {
     public var snapshot: UsageSnapshot?
     public var error: String?
     public var lastAttempt: Date?
