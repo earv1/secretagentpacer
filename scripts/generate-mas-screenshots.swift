@@ -38,7 +38,7 @@ let specs: [Spec] = [
         previewFile: "docs/preview-light.png",
         isDark: false,
         headline: "One menu bar utility.\nEvery resetting budget.",
-        subtitle: "Instant Demo Mode out of the box, native Dark & Light themes,\nand a one-click Agent Setup Prompt to configure your meters.",
+        subtitle: "One-click Demo Mode & Sample File Meter, native Dark & Light themes,\nand an Agent Setup Prompt to connect your real accounts.",
         bullets: [
             ("Color-Coded Menu Bar Bars", "Green when comfortable, amber on pace, red when projected to run out early."),
             ("Cached Curves on Error", "Upstream outages never blank your graph — last known history stays visible."),

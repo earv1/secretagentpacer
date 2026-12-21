@@ -69,6 +69,15 @@ enum MenuBuilder {
                 attributes: [.font: NSFont.menuFont(ofSize: 0).withWeight(.semibold)])
             menu.addItem(primary)
 
+            let demoTitle = config.isDemoMode ? "Exit Demo Mode" : "Try Demo Mode"
+            let demo = NSMenuItem(title: demoTitle, action: #selector(StatusController.toggleDemoMode), keyEquivalent: "")
+            demo.target = target
+            menu.addItem(demo)
+
+            let sampleFile = NSMenuItem(title: "Create Sample File Meter", action: #selector(StatusController.createSampleFileMeter), keyEquivalent: "")
+            sampleFile.target = target
+            menu.addItem(sampleFile)
+
             if sandboxed {
                 let choose = NSMenuItem(title: "Choose Config Folder…", action: #selector(StatusController.chooseConfigFolder), keyEquivalent: "")
                 choose.target = target
@@ -77,11 +86,6 @@ enum MenuBuilder {
             let open = NSMenuItem(title: "Open Config File…", action: #selector(StatusController.openConfig), keyEquivalent: "")
             open.target = target
             menu.addItem(open)
-            if !config.isDemoMode {
-                let demo = NSMenuItem(title: "Show Sample Meters", action: #selector(StatusController.toggleDemoMode), keyEquivalent: "")
-                demo.target = target
-                menu.addItem(demo)
-            }
             menu.addItem(.separator())
         }
 

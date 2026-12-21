@@ -247,7 +247,7 @@ final class StatusController: NSObject, NSMenuDelegate {
                 level: PaceCalculator.level(for: st, now: now, thresholds: t)
             )
         }
-        if let guidance = OnboardingGuidance.make(for: OnboardingState(config: config), sandboxed: AppEnvironment.isSandboxed),
+        if let guidance = OnboardingGuidance.make(for: OnboardingState(config: config), sandboxed: sandboxed),
            guidance.state != .demoMode {
             let image = BarRenderer.setupImage(label: guidance.menuBarLabel)
             item.length = image.size.width + 6
@@ -335,7 +335,29 @@ final class StatusController: NSObject, NSMenuDelegate {
         saveAndApply(updated, refreshAll: willEnable)
     }
 
-    private func saveAndApply(_ updated: PacerConfig, refreshIDs: Set<MeterID> = [], refreshAll: Bool = false) {
+    @objc func createSampleFileMeter() {
+        guard canSaveConfig() else { return }
+        let baseDir = configURL.deletingLastPathComponent()
+        let feedURL = baseDir.appendingPathComponent(SampleMeterTemplate.relativeFeedPath)
+        do {
+            try FileManager.default.createDirectory(
+                at: feedURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let payload = try SampleMeterTemplate.payloadJSON()
+            try payload.write(to: feedURL, options: .atomic)
+        } catch {
+            showTransientBanner("Could not create sample meter feed: \(error.localizedDescription)")
+            return
+        }
+        let updated = SampleMeterTemplate.upsertingSampleMeter(into: config)
+        guard saveAndApply(updated, refreshAll: updated.isEnabled) else { return }
+        showTransientBanner("Created feeds/sample-meter.json — edit usedPercent and save to see live updates")
+        NSWorkspace.shared.open(feedURL)
+    }
+
+    @discardableResult
+    private func saveAndApply(_ updated: PacerConfig, refreshIDs: Set<MeterID> = [], refreshAll: Bool = false) -> Bool {
         do {
             try updated.save(to: configURL)
             config = updated
@@ -359,10 +381,12 @@ final class StatusController: NSObject, NSMenuDelegate {
                     updateStatusItem()
                 }
             }
+            return true
         } catch {
             configError = error.localizedDescription
             showTransientBanner("Could not save config.json: \(error.localizedDescription)")
             updateStatusItem()
+            return false
         }
     }
 
