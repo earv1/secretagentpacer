@@ -2,10 +2,19 @@
 import AppKit
 import Foundation
 
-// Deterministic vector-rendered macOS App Icon for SecretAgentPacer:
-// Deep obsidian macOS squircle + dashed break-even diagonal + glowing emerald burn-down curve + measurement dots.
+// Renders SecretAgentPacer's macOS AppIcon.icns from Sources/SecretAgentPacer/Resources/AppIcon-source.png,
+// framed inside a standard macOS squircle with balanced padding, drop shadow, and subtle rim highlight.
 
-func renderIcon(size px: Int) -> NSBitmapImageRep {
+func loadSourceCGImage(at url: URL) -> CGImage {
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let cgImage = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+        fputs("Failed to load source icon PNG at \(url.path)\n", stderr)
+        exit(1)
+    }
+    return cgImage
+}
+
+func renderIcon(from source: CGImage, size px: Int) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil,
         pixelsWide: px,
@@ -14,7 +23,7 @@ func renderIcon(size px: Int) -> NSBitmapImageRep {
         samplesPerPixel: 4,
         hasAlpha: true,
         isPlanar: false,
-        colorSpaceName: .deviceRGB,
+        colorSpaceName: .calibratedRGB,
         bytesPerRow: 0,
         bitsPerPixel: 0
     )!
@@ -25,150 +34,50 @@ func renderIcon(size px: Int) -> NSBitmapImageRep {
     let ctx = NSGraphicsContext(bitmapImageRep: rep)!
     NSGraphicsContext.current = ctx
     let cg = ctx.cgContext
+    cg.interpolationQuality = .high
 
-    // Transparent canvas
+    // Transparent outer canvas
     cg.clear(CGRect(x: 0, y: 0, width: s, height: s))
 
-    // Standard macOS icon inset (~10%) and rounded-rect squircle approximation
+    // Standard macOS Big Sur+ squircle inset (~9.5%) and corner radius (22.5% of card width)
     let inset = s * 0.095
     let cardRect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
     let radius = cardRect.width * 0.225
     let cardPath = CGPath(roundedRect: cardRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-    // Subtle outer drop shadow
+    // Matching charcoal backdrop color (#14161A)
+    let bgColor = NSColor(srgbRed: 20.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0, alpha: 1.0).cgColor
+
+    // Outer drop shadow
     cg.saveGState()
-    cg.setShadow(offset: CGSize(width: 0, height: -s * 0.015), blur: s * 0.035, color: NSColor.black.withAlphaComponent(0.38).cgColor)
+    cg.setShadow(
+        offset: CGSize(width: 0, height: -s * 0.015),
+        blur: s * 0.032,
+        color: NSColor.black.withAlphaComponent(0.38).cgColor
+    )
     cg.addPath(cardPath)
-    cg.setFillColor(NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.13, alpha: 1.0).cgColor)
+    cg.setFillColor(bgColor)
     cg.fillPath()
     cg.restoreGState()
 
-    // Clip to card
+    // Clip to squircle and draw source artwork centered with balanced breathing room
     cg.saveGState()
     cg.addPath(cardPath)
     cg.clip()
 
-    // Background rich gradient (deep slate -> midnight indigo)
-    let bgColors = [
-        NSColor(calibratedRed: 0.12, green: 0.15, blue: 0.20, alpha: 1.0).cgColor,
-        NSColor(calibratedRed: 0.055, green: 0.07, blue: 0.10, alpha: 1.0).cgColor,
-    ] as CFArray
-    if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: bgColors, locations: [0, 1]) {
-        cg.drawLinearGradient(
-            grad,
-            start: CGPoint(x: cardRect.midX, y: cardRect.maxY),
-            end: CGPoint(x: cardRect.midX, y: cardRect.minY),
-            options: []
-        )
-    }
+    cg.setFillColor(bgColor)
+    cg.fill(cardRect)
 
-    // Subtle plot gridlines
-    let pad = cardRect.width * 0.16
-    let plot = CGRect(
-        x: cardRect.minX + pad,
-        y: cardRect.minY + pad,
-        width: cardRect.width - pad * 2,
-        height: cardRect.height - pad * 2
-    )
+    let drawSize = s * 0.90
+    let drawX = (s - drawSize) * 0.5
+    // Source artwork's bounding box sits slightly above center; shift down by 1.4% to center visually
+    let drawY = (s - drawSize) * 0.5 - s * 0.014
+    cg.draw(source, in: CGRect(x: drawX, y: drawY, width: drawSize, height: drawSize))
 
-    cg.setStrokeColor(NSColor.white.withAlphaComponent(0.10).cgColor)
-    cg.setLineWidth(max(1, s * 0.004))
-    for frac in [CGFloat(0.0), 0.5, 1.0] {
-        let y = plot.minY + frac * plot.height
-        cg.move(to: CGPoint(x: plot.minX, y: y))
-        cg.addLine(to: CGPoint(x: plot.maxX, y: y))
-    }
-    cg.strokePath()
-
-    // Helper: normalized plot coords (x: 0..1 left-to-right, y: 0..1 bottom-to-top)
-    func pt(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
-        CGPoint(x: plot.minX + nx * plot.width, y: plot.minY + ny * plot.height)
-    }
-
-    // Dashed break-even diagonal from (0,1) to (1,0)
-    cg.saveGState()
-    cg.setStrokeColor(NSColor.white.withAlphaComponent(0.36).cgColor)
-    cg.setLineWidth(max(1.2, s * 0.012))
-    cg.setLineDash(phase: 0, lengths: [s * 0.028, s * 0.022])
-    cg.setLineCap(.round)
-    cg.move(to: pt(0.0, 1.0))
-    cg.addLine(to: pt(1.0, 0.0))
-    cg.strokePath()
-    cg.restoreGState()
-
-    // Measured burn-down curve points (staying ahead of pace -> emerald green!)
-    let curve: [(CGFloat, CGFloat)] = [
-        (0.00, 1.00),
-        (0.16, 0.91),
-        (0.32, 0.85),
-        (0.48, 0.72),
-        (0.64, 0.61),
-    ]
-    let curvePts = curve.map { pt($0.0, $0.1) }
-    let emerald = NSColor(calibratedRed: 0.18, green: 0.84, blue: 0.49, alpha: 1.0)
-    let cyanAccent = NSColor(calibratedRed: 0.25, green: 0.90, blue: 0.65, alpha: 1.0)
-
-    // Soft area fill under burn-down curve
-    cg.saveGState()
-    let area = CGMutablePath()
-    area.move(to: curvePts[0])
-    for p in curvePts.dropFirst() { area.addLine(to: p) }
-    area.addLine(to: CGPoint(x: curvePts.last!.x, y: plot.minY))
-    area.addLine(to: CGPoint(x: curvePts[0].x, y: plot.minY))
-    area.closeSubpath()
-    cg.addPath(area)
-    cg.clip()
-    let areaColors = [
-        emerald.withAlphaComponent(0.34).cgColor,
-        emerald.withAlphaComponent(0.02).cgColor,
-    ] as CFArray
-    if let aGrad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: areaColors, locations: [0, 1]) {
-        cg.drawLinearGradient(
-            aGrad,
-            start: CGPoint(x: plot.midX, y: plot.maxY),
-            end: CGPoint(x: plot.midX, y: plot.minY),
-            options: []
-        )
-    }
-    cg.restoreGState()
-
-    // Dashed projection to window end (1.0, 0.36)
-    cg.saveGState()
-    cg.setStrokeColor(cyanAccent.withAlphaComponent(0.85).cgColor)
-    cg.setLineWidth(max(1.5, s * 0.018))
-    cg.setLineDash(phase: 0, lengths: [s * 0.032, s * 0.024])
-    cg.setLineCap(.round)
-    cg.move(to: curvePts.last!)
-    cg.addLine(to: pt(1.0, 0.36))
-    cg.strokePath()
-    cg.restoreGState()
-
-    // Solid bold measured usage line with soft glow
-    cg.saveGState()
-    cg.setShadow(offset: .zero, blur: s * 0.025, color: emerald.withAlphaComponent(0.65).cgColor)
-    cg.setStrokeColor(emerald.cgColor)
-    cg.setLineWidth(max(2.0, s * 0.028))
-    cg.setLineJoin(.round)
-    cg.setLineCap(.round)
-    cg.move(to: curvePts[0])
-    for p in curvePts.dropFirst() { cg.addLine(to: p) }
-    cg.strokePath()
-    cg.restoreGState()
-
-    // Crisp uniform white-ringed measurement dots (signature SecretAgentPacer look)
-    let outerD = max(3.5, s * 0.072)
-    let innerD = outerD * 0.68
-    for p in curvePts {
-        cg.setFillColor(NSColor.white.withAlphaComponent(0.96).cgColor)
-        cg.fillEllipse(in: CGRect(x: p.x - outerD * 0.5, y: p.y - outerD * 0.5, width: outerD, height: outerD))
-        cg.setFillColor(emerald.cgColor)
-        cg.fillEllipse(in: CGRect(x: p.x - innerD * 0.5, y: p.y - innerD * 0.5, width: innerD, height: innerD))
-    }
-
-    // Inner glass rim highlight
+    // Subtle glass rim highlight so the dark squircle edge stays crisp on dark wallpapers
     cg.addPath(cardPath)
-    cg.setStrokeColor(NSColor.white.withAlphaComponent(0.14).cgColor)
-    cg.setLineWidth(max(1, s * 0.008))
+    cg.setStrokeColor(NSColor.white.withAlphaComponent(0.13).cgColor)
+    cg.setLineWidth(max(1.0, s * 0.007))
     cg.strokePath()
 
     cg.restoreGState()
@@ -180,7 +89,13 @@ let args = CommandLine.arguments
 let outDir = args.count > 1 ? args[1] : "Sources/SecretAgentPacer/Resources"
 let fm = FileManager.default
 let outURL = URL(fileURLWithPath: outDir, isDirectory: true)
+let sourceURL = args.count > 2
+    ? URL(fileURLWithPath: args[2])
+    : outURL.appendingPathComponent("AppIcon-source.png")
+
+let sourceImage = loadSourceCGImage(at: sourceURL)
 let iconsetURL = outURL.appendingPathComponent("AppIcon.iconset", isDirectory: true)
+try? fm.removeItem(at: iconsetURL)
 try fm.createDirectory(at: iconsetURL, withIntermediateDirectories: true)
 
 let specs: [(String, Int)] = [
@@ -197,7 +112,7 @@ let specs: [(String, Int)] = [
 ]
 
 for (name, px) in specs {
-    let rep = renderIcon(size: px)
+    let rep = renderIcon(from: sourceImage, size: px)
     let data = rep.representation(using: .png, properties: [:])!
     try data.write(to: iconsetURL.appendingPathComponent(name))
 }
@@ -213,4 +128,4 @@ guard proc.terminationStatus == 0 else {
     exit(1)
 }
 try? fm.removeItem(at: iconsetURL)
-print("Generated \(icnsURL.path)")
+print("Generated \(icnsURL.path) from \(sourceURL.path)")
