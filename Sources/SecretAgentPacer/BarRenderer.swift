@@ -30,14 +30,24 @@ enum BarRenderer {
     }
 
     /// Accent pill with a label, shown instead of bars when no real meters are active.
+    /// White text on dark accent colors, near-black text on light ones (WCAG relative luminance).
+    static func pillTextColor(on background: NSColor) -> NSColor {
+        guard let rgb = background.usingColorSpace(.sRGB) else { return .white }
+        func linear(_ c: CGFloat) -> CGFloat { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        let luminance = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        return luminance > 0.4 ? NSColor(white: 0.1, alpha: 1) : .white
+    }
+
     static func setupImage(label: String) -> NSImage {
         let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
-        let textSize = (label as NSString).size(withAttributes: attrs)
+        let sizingAttrs: [NSAttributedString.Key: Any] = [.font: font]
+        let textSize = (label as NSString).size(withAttributes: sizingAttrs)
         let size = NSSize(width: ceil(textSize.width) + 16, height: 18)
         let img = NSImage(size: size, flipped: false) { rect in
-            NSColor.controlAccentColor.setFill()
+            let accent = NSColor.controlAccentColor
+            accent.setFill()
             NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: 1), xRadius: 8, yRadius: 8).fill()
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: pillTextColor(on: accent)]
             (label as NSString).draw(
                 at: NSPoint(x: (rect.width - textSize.width) / 2, y: (rect.height - textSize.height) / 2),
                 withAttributes: attrs)

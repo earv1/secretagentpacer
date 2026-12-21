@@ -74,6 +74,20 @@ public struct UserScriptProvider: UsageProvider, ConfigurableProvider {
         task.standardOutput = outPipe.fileHandleForWriting
         task.standardError = errPipe.fileHandleForWriting
 
+        let stdoutBuffer = CappedOutputBuffer(limit: Self.maxOutputBytes)
+        let stderrBuffer = CappedOutputBuffer(limit: Self.maxOutputBytes)
+        // Drain both pipes continuously so scripts writing more than the 64 KB pipe buffer never block.
+        let stdoutEOF = DispatchSemaphore(value: 0)
+        let stderrEOF = DispatchSemaphore(value: 0)
+        outPipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil; stdoutEOF.signal() } else { stdoutBuffer.append(chunk) }
+        }
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil; stderrEOF.signal() } else { stderrBuffer.append(chunk) }
+        }
+
         return try await withCheckedThrowingContinuation { cont in
             let lock = NSLock()
             var finished = false
@@ -82,6 +96,12 @@ public struct UserScriptProvider: UsageProvider, ConfigurableProvider {
                 guard !finished else { lock.unlock(); return }
                 finished = true
                 lock.unlock()
+                outPipe.fileHandleForReading.readabilityHandler = nil
+                errPipe.fileHandleForReading.readabilityHandler = nil
+                try? outPipe.fileHandleForWriting.close()
+                try? errPipe.fileHandleForWriting.close()
+                try? outPipe.fileHandleForReading.close()
+                try? errPipe.fileHandleForReading.close()
                 cont.resume(with: result)
             }
 
@@ -90,18 +110,48 @@ public struct UserScriptProvider: UsageProvider, ConfigurableProvider {
             }
 
             task.execute(withArguments: arguments) { error in
+                // Close our write ends so the readability handlers see EOF, then drain what remains.
                 try? outPipe.fileHandleForWriting.close()
                 try? errPipe.fileHandleForWriting.close()
-                let stdout = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let stderr = errPipe.fileHandleForReading.readDataToEndOfFile()
+                // Wait briefly for the handlers to consume the remaining bytes up to EOF.
+                _ = stdoutEOF.wait(timeout: .now() + 2)
+                _ = stderrEOF.wait(timeout: .now() + 2)
                 if let error {
-                    let errMsg = String(decoding: stderr, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let errMsg = String(decoding: stderrBuffer.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                     let suffix = errMsg.isEmpty ? error.localizedDescription : String(errMsg.prefix(160))
                     finish(.failure(ProviderError("Script \"\(self.scriptName)\" failed: \(suffix)")))
+                } else if stdoutBuffer.overflowed {
+                    finish(.failure(ProviderError("Script \"\(self.scriptName)\" output exceeded \(Self.maxOutputBytes / 1024) KB")))
                 } else {
-                    finish(.success(stdout))
+                    finish(.success(stdoutBuffer.data))
                 }
             }
         }
     }
+
+    static let maxOutputBytes = 2 * 1024 * 1024
+}
+
+/// Thread-safe byte accumulator that stops storing after `limit` bytes.
+final class CappedOutputBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private let limit: Int
+    private var storage = Data()
+    private var didOverflow = false
+
+    init(limit: Int) { self.limit = limit }
+
+    func append(_ chunk: Data) {
+        lock.lock(); defer { lock.unlock() }
+        let room = limit - storage.count
+        if chunk.count > room {
+            storage.append(chunk.prefix(max(0, room)))
+            didOverflow = true
+        } else {
+            storage.append(chunk)
+        }
+    }
+
+    var data: Data { lock.lock(); defer { lock.unlock() }; return storage }
+    var overflowed: Bool { lock.lock(); defer { lock.unlock() }; return didOverflow }
 }

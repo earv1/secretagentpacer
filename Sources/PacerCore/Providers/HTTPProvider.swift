@@ -142,9 +142,9 @@ public struct HTTPProvider: UsageProvider, ConfigurableProvider {
         }
 
         let windowSeconds: TimeInterval?
-        if let path = extract.windowSeconds, let v = J.double(JSONPathExtractor.extract(path, from: root)), v > 0 {
+        if let path = extract.windowSeconds, let v = WindowSecondsLimit.validated(J.double(JSONPathExtractor.extract(path, from: root))) {
             windowSeconds = v
-        } else if let fixed = extract.fixedWindowSeconds, fixed > 0 {
+        } else if let fixed = WindowSecondsLimit.validated(extract.fixedWindowSeconds) {
             windowSeconds = fixed
         } else {
             windowSeconds = nil

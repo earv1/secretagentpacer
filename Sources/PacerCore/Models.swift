@@ -94,3 +94,15 @@ public struct ProviderState: Equatable, Sendable {
         self.lastAttempt = lastAttempt
     }
 }
+
+/// Bounds for quota window lengths accepted from untrusted payloads, so absurd values
+/// (e.g. 1e300) cannot overflow `Int` conversions downstream.
+public enum WindowSecondsLimit {
+    public static let maximum: TimeInterval = 366 * 86_400
+
+    /// Returns `value` only when it is finite and within `0 < value <= 366 days`.
+    public static func validated(_ value: TimeInterval?) -> TimeInterval? {
+        guard let value, value.isFinite, value > 0, value <= maximum else { return nil }
+        return value
+    }
+}

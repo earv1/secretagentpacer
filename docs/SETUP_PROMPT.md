@@ -12,7 +12,7 @@ Help me configure **SecretAgentPacer** (a macOS menu bar burn-down pace tracker)
 - CLI binary (Direct build): `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` (`--validate-config`, `--dump`, `--schema`)
 
 ## Security Rule (Strictly Enforced)
-**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` files referenced by `auth.tokenFile`, in macOS Keychain (`auth.keychainAccount`), or read them inside a local collector script.
+**NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Always store tokens in `chmod 600` files referenced by `auth.tokenFile`, in macOS Keychain (`auth.keychainAccount`, Direct builds only), or read them inside a local collector script. On Mac App Store builds, use `auth.tokenFile` inside the folder you selected (sandbox Keychain ACLs make `security add-generic-password` unreliable).
 
 ## Universal `PacerPayload` JSON Contract
 Any `file`, `command`, `script`, or direct `http` meter only needs to output:
@@ -33,6 +33,9 @@ Any `file`, `command`, `script`, or direct `http` meter only needs to output:
 }
 ```
 You may supply `usedPercent`, OR `remainingPercent`, OR `used` + `limit`.
+
+## Supported Connectors
+`http`, `file`, `command`, `script`, and (Direct installs only) the built-in `claude` / `codex` presets. Mac App Store builds support `http`, `file`, and `script`.
 
 ## Steps to Perform
 1. Inspect what AI tools, quota APIs, billing endpoints, or local credentials I have available on this Mac (ask me if you need to know which providers/budgets I want to track).

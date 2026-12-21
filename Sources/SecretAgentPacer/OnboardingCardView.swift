@@ -89,8 +89,16 @@ final class OnboardingCardView: NSView {
             let attrs: [NSAttributedString.Key: Any] = [.font: Self.numberFont, .foregroundColor: NSColor.white]
             let size = num.size(withAttributes: attrs)
             num.draw(at: NSPoint(x: badge.midX - size.width / 2, y: badge.midY - size.height / 2), withAttributes: attrs)
-            (guidance.steps[index] as NSString).draw(
-                in: rect, withAttributes: [.font: Self.stepFont, .foregroundColor: NSColor.labelColor])
+            let stepAttrs: [NSAttributedString.Key: Any] = [.font: Self.stepFont, .foregroundColor: NSColor.labelColor]
+            let textHeight = ceil((guidance.steps[index] as NSString).boundingRect(
+                with: NSSize(width: rect.width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin],
+                attributes: stepAttrs).height)
+            // Center short (single-line) text vertically against the 18pt badge.
+            var textRect = rect
+            textRect.origin.y += max(0, (rect.height - textHeight) / 2)
+            textRect.size.height = min(rect.height, textHeight)
+            (guidance.steps[index] as NSString).draw(in: textRect, withAttributes: stepAttrs)
         }
     }
 }

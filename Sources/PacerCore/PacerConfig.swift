@@ -734,6 +734,12 @@ public struct PacerConfig: Codable, Equatable, Sendable {
                         throw ConfigError.secretNotAllowed(path: childPath)
                     }
                 }
+                if norm == "headers", let headers = child as? [String: Any] {
+                    try rejectSecretHeaders(headers, path: childPath)
+                }
+                if norm.hasSuffix("url"), let urlString = child as? String, urlCarriesCredentials(urlString) {
+                    throw ConfigError.secretNotAllowed(path: childPath)
+                }
                 try rejectSecrets(in: child, path: childPath)
             }
         } else if let arr = value as? [Any] {
@@ -747,16 +753,52 @@ public struct PacerConfig: Codable, Equatable, Sendable {
         }
     }
 
+    private static let secretHeaderNameFragments = ["key", "auth", "token", "secret"]
+
+    /// Custom headers carrying auth must come from `auth: { tokenFile / env / keychainAccount }`.
+    private static func rejectSecretHeaders(_ headers: [String: Any], path: String) throws {
+        for (name, value) in headers {
+            let lower = name.lowercased()
+            guard secretHeaderNameFragments.contains(where: { lower.contains($0) }) else { continue }
+            if let str = value as? String, str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            throw ConfigError.secretNotAllowed(path: "\(path).\(name)")
+        }
+    }
+
+    private static let secretQueryParameterNames: Set<String> = [
+        "api_key", "apikey", "token", "access_token", "secret", "auth", "key", "password", "client_secret",
+    ]
+
+    /// True for URLs embedding `user:password@host` or secret-looking query parameters.
+    public static func urlCarriesCredentials(_ urlString: String) -> Bool {
+        guard let comps = URLComponents(string: urlString.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return false
+        }
+        if comps.user != nil || comps.password != nil { return true }
+        for item in comps.queryItems ?? [] where secretQueryParameterNames.contains(item.name.lowercased()) {
+            return true
+        }
+        return false
+    }
+
     public static func looksLikeInlineSecret(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 8 else { return false }
 
         let prefixes = [
             "sk-", "sk_live_", "sk_test_", "pk_live_", "ghp_", "gho_", "ghu_", "ghs_",
-            "glsa_", "xoxb-", "xoxp-", "AIza", "AKIA", "Bearer ", "Basic ",
+            "glsa_", "xoxb-", "xoxp-", "AIza", "AKIA",
         ]
         for p in prefixes where trimmed.hasPrefix(p) {
             return true
+        }
+        // "Bearer "/"Basic " are common English words ("Basic plan"): only treat them as secrets
+        // when followed by a single token-like payload (no spaces; >= 12 chars for Bearer, >= 16 for Basic).
+        for (p, minPayload) in [("Bearer ", 12), ("Basic ", 16)] where trimmed.hasPrefix(p) {
+            let payload = trimmed.dropFirst(p.count)
+            if payload.count >= minPayload, !payload.contains(where: { $0.isWhitespace }) {
+                return true
+            }
         }
         // Detect JWTs (three base64url segments starting with eyJ)
         if trimmed.hasPrefix("eyJ") {
