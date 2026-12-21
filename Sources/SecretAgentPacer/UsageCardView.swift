@@ -287,6 +287,41 @@ final class UsageCardView: NSView {
         NSColor.secondaryLabelColor.withAlphaComponent(0.55).setStroke()
         breakEvenPath.stroke()
 
+        // Faint vertical "now" hairline (active only, when above the 0% baseline)
+        if !chart.isFinished, let current = chart.currentPoint {
+            let cur = current.cgPoint
+            if cur.y < plotRect.maxY - 2 {
+                let vGuide = NSBezierPath()
+                vGuide.move(to: cur)
+                vGuide.line(to: CGPoint(x: cur.x, y: plotRect.maxY))
+                vGuide.lineWidth = 0.75
+                vGuide.setLineDash([2, 2], count: 2, phase: 0)
+                NSColor.labelColor.withAlphaComponent(isDarkAppearance ? 0.20 : 0.15).setStroke()
+                vGuide.stroke()
+            }
+        }
+
+        // Average burn-down trend line
+        if let avg = chart.averageLine {
+            let avgStart = avg.start.cgPoint
+            let avgEnd = avg.end.cgPoint
+            if hypot(avgEnd.x - avgStart.x, avgEnd.y - avgStart.y) > 0.5 {
+                let avgPath = NSBezierPath()
+                avgPath.move(to: avgStart)
+                avgPath.line(to: avgEnd)
+                avgPath.lineCapStyle = .round
+                if chart.actualPolyline.count >= 2 {
+                    avgPath.lineWidth = 1.6
+                    avgPath.setLineDash([6, 4], count: 2, phase: 0)
+                    paceColor.withAlphaComponent(isDarkAppearance ? 0.62 : 0.55).setStroke()
+                } else {
+                    avgPath.lineWidth = 2.2
+                    paceColor.setStroke()
+                }
+                avgPath.stroke()
+            }
+        }
+
         // Projection dashed line
         if let proj = chart.projectionLine {
             let projPath = NSBezierPath()
@@ -325,32 +360,30 @@ final class UsageCardView: NSView {
             line.stroke()
         }
 
-        // Thinned historical sample dots
+        // Uniform discrete circular measurement points
         let outerD = CGFloat(m.dotOuterDiameter)
         let innerD = CGFloat(m.dotCoreDiameter)
-        for pt in chart.thinnedDots {
-            let c = pt.cgPoint
+        let borderColor = NSColor.white.withAlphaComponent(isDarkAppearance ? 0.92 : 1.0)
+        func drawDot(at c: CGPoint) {
             let outerRect = CGRect(x: c.x - outerD * 0.5, y: c.y - outerD * 0.5, width: outerD, height: outerD)
-            graphSurfaceColor.setFill()
+            borderColor.setFill()
             NSBezierPath(ovalIn: outerRect).fill()
 
             let innerRect = CGRect(x: c.x - innerD * 0.5, y: c.y - innerD * 0.5, width: innerD, height: innerD)
-            paceColor.withAlphaComponent(0.95).setFill()
+            paceColor.setFill()
             NSBezierPath(ovalIn: innerRect).fill()
         }
 
-        // Current point highlight dot
-        if let current = chart.currentPoint {
-            let c = current.cgPoint
-            let haloD: CGFloat = 10.5
-            let haloRect = CGRect(x: c.x - haloD * 0.5, y: c.y - haloD * 0.5, width: haloD, height: haloD)
-            graphSurfaceColor.setFill()
-            NSBezierPath(ovalIn: haloRect).fill()
-
-            let coreD: CGFloat = 7
-            let coreRect = CGRect(x: c.x - coreD * 0.5, y: c.y - coreD * 0.5, width: coreD, height: coreD)
-            paceColor.setFill()
-            NSBezierPath(ovalIn: coreRect).fill()
+        let currentCGPoint = chart.currentPoint?.cgPoint
+        for pt in chart.thinnedDots {
+            let c = pt.cgPoint
+            if let cur = currentCGPoint, hypot(c.x - cur.x, c.y - cur.y) <= 0.5 {
+                continue
+            }
+            drawDot(at: c)
+        }
+        if let cur = currentCGPoint {
+            drawDot(at: cur)
         }
 
         // Pre-placed callout pills

@@ -416,6 +416,11 @@ fn paint_timeline_chart(
     let outer_r = (m.dot_outer_diameter * 0.5) as f32;
     let core_r = (m.dot_core_diameter * 0.5) as f32;
     for dot in &chart.thinned_dots {
+        if let Some(cur) = chart.current_point {
+            if (dot.x - cur.x).hypot(dot.y - cur.y) <= 0.5 {
+                continue;
+            }
+        }
         let dx = dot.x as f32;
         let dy = origin_y + dot.y as f32;
         canvas.fill_circle(dx, dy, outer_r, theme.dot_border);
