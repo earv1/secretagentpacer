@@ -6,8 +6,8 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer"
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VERSION:-0.1.2}"
-BUILD_NUMBER="${BUILD_NUMBER:-6}"
+VERSION="${VERSION:-0.1.3}"
+BUILD_NUMBER="${BUILD_NUMBER:-7}"
 UNIVERSAL="${UNIVERSAL:-false}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 CLOUD_SIGN_TEAM_ID="${CLOUD_SIGN_TEAM_ID:-}"
