@@ -10,9 +10,9 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 
 - **Claude Code** — built-in `claude` preset (7-day, 5-hour, and per-model quotas; Direct / Homebrew build)
 - **OpenAI Codex / ChatGPT** — built-in `codex` preset (weekly and 5-hour usage limits; Direct / Homebrew build)
-- **Antigravity (`agy`) / Gemini** — via `grafana`, `http`, `command`, or sandboxed `script` connectors
-- **`pi` coding agent** — native `grafana` (`pi-metrics-tsdb`) or local `file` / `script` connectors
-- **Any Custom AI Agent or API Budget** — connect any resetting quota or rate limit via `http`, `grafana`, `file`, `command`, or `script` using **Copy Agent Setup Prompt** (`⌘P`)
+- **Antigravity (`agy`) / Gemini** — via `http`, `command`, `file`, or sandboxed `script` connectors
+- **`pi` coding agent** — via local `file`, `command`, or sandboxed `script` connectors
+- **Any Custom AI Agent or API Budget** — connect any resetting quota or rate limit via `http`, `file`, `command`, or `script` using **Copy Agent Setup Prompt** (`⌘P`)
 - ***More built-in agent presets coming soon*** *(Cursor, GitHub Copilot, Windsurf, OpenRouter, and more — PRs welcome!)*
 
 ## Highlights
@@ -21,7 +21,6 @@ Unlike single-vendor trackers that hardcode fragile scrapers, **SecretAgentPacer
 - **Menu bar micro-bars**: Color-coded vertical bars in the macOS menu bar (`green` comfortable, `amber` on pace up to 100% projected, `red` projected > 100% or used >= 90%, `grey` stale/error).
 - **Universal JSON connectors**:
   - `http` — Poll any HTTP/HTTPS JSON endpoint with optional JSONPath `extract` mapping and parallel history arrays.
-  - `grafana` — Native Grafana `/api/ds/query` consumer for PostgreSQL/TimescaleDB `quota_snapshots` tables with automatic request coalescing across meters (works in both Direct and App Store Sandbox).
   - `file` — Read any local `PacerPayload` JSON file written by cron/launchd/background jobs.
   - `command` — Run any local CLI or script (Direct build) that prints a `PacerPayload` JSON object.
   - `script` — Run user-installed executable scripts via `NSUserUnixTask` inside `~/Library/Application Scripts/com.earv1.SecretAgentPacer/` (works inside the Mac App Store sandbox!).

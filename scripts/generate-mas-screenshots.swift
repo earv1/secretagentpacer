@@ -29,7 +29,7 @@ let specs: [Spec] = [
         subtitle: "Break-even burn-down graphs for AI coding quotas,\nAPI budgets, and resetting rate limits — right in your menu bar.",
         bullets: [
             ("Break-Even Burn-Down Curves", "Track 30-minute measurements against even pace with live depletion projections."),
-            ("Universal JSON Connectors", "Connect HTTP endpoints, Grafana/TimescaleDB, local JSON files, or sandboxed scripts."),
+            ("Universal JSON Connectors", "Connect HTTPS JSON endpoints, local JSON files, or sandboxed Application Scripts."),
             ("Local-First & Zero Secrets", "No telemetry, no accounts required, and raw API keys in config.json are strictly blocked.")
         ]
     ),
