@@ -365,3 +365,105 @@ fn chart_geometry_vertical_dividers_for_multi_day_windows() {
     let chart_30d = make_chart(30.0 * 86_400.0);
     assert!(chart_30d.vertical_dividers.is_empty());
 }
+
+#[test]
+fn menu_includes_copy_troubleshooting_info_and_controller_handles_it_with_last_status() {
+    use crate::diagnostics::{last_status_path, read_last_status};
+    use crate::presenter::{AppController, ControllerInit, HostEffect, PlatformKind};
+
+    let dir = std::env::temp_dir().join(format!(
+        "pacer-presenter-diag-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let config_path = dir.join("config.json");
+    let raw_secret = "sk-ant-api03-supersecretvalue1234567890";
+    // Write a config containing an inline secret to verify redaction + error capture.
+    std::fs::write(
+        &config_path,
+        format!(
+            r#"{{
+  "version": 1,
+  "enabled": true,
+  "demoMode": false,
+  "meters": [
+    {{
+      "id": "secret-http",
+      "name": "Secret HTTP",
+      "source": {{
+        "type": "http",
+        "url": "https://api.example.com/usage?api_key={raw_secret}",
+        "headers": {{ "Authorization": "Bearer {raw_secret}" }}
+      }}
+    }}
+  ]
+}}"#
+        ),
+    )
+    .expect("write config");
+
+    let now = Utc.with_ymd_and_hms(2026, 12, 22, 10, 0, 0).unwrap();
+    let mut ctrl = AppController::new(ControllerInit {
+        config_path: config_path.clone(),
+        history_path: None,
+        scripts_dir: None,
+        app_binary_path: "/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer"
+            .to_string(),
+        platform: PlatformKind::MacOSDirect,
+        login_item_enabled: false,
+        local_offset_secs: 0,
+    });
+
+    // Menu includes Copy Troubleshooting Info
+    let snap = ctrl.snapshot(now);
+    assert!(snap.menu.items.iter().any(|item| matches!(
+        item,
+        MenuItemSpec::Action {
+            action: UiAction::CopyTroubleshootingInfo,
+            title,
+            enabled: true,
+            ..
+        } if title == "Copy Troubleshooting Info"
+    )));
+
+    // last-status.json was auto-written on init and redacted
+    let status_path = last_status_path(&config_path);
+    assert!(status_path.exists(), "last-status.json should exist");
+    let raw_status = std::fs::read_to_string(&status_path).expect("read last-status.json");
+    assert!(
+        !raw_status.contains(raw_secret),
+        "last-status.json must not contain raw secret"
+    );
+    let parsed_status = read_last_status(&config_path).expect("parse last-status.json");
+    assert!(parsed_status.config_load_failed);
+    assert!(parsed_status.config_error.is_some());
+
+    // Handle CopyTroubleshootingInfo action
+    let outcome = ctrl.handle_action(UiAction::CopyTroubleshootingInfo, now);
+    let copied = outcome
+        .effects
+        .iter()
+        .find_map(|eff| match eff {
+            HostEffect::CopyToClipboard { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .expect("CopyToClipboard effect");
+    assert!(copied.contains("## Environment"));
+    assert!(copied.contains("## Redacted `config.json`"));
+    assert!(copied.contains("[REDACTED]"));
+    assert!(
+        !copied.contains(raw_secret),
+        "copied troubleshooting markdown must never contain raw secret"
+    );
+    assert!(outcome.effects.iter().any(|eff| matches!(
+        eff,
+        HostEffect::ScheduleBannerClear { after_seconds } if (*after_seconds - 5.0).abs() < 1e-6
+    )));
+    assert!(outcome.snapshot.menu.items.iter().any(|item| matches!(
+        item,
+        MenuItemSpec::Banner { text, .. } if text.contains("Troubleshooting info copied")
+    )));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

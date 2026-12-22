@@ -52,6 +52,8 @@ fn has_cli_action(args: &[String]) -> bool {
                 | "--create-sample-meter"
                 | "--validate-config"
                 | "--dump"
+                | "--diagnose"
+                | "--diagnose-json"
         )
     })
 }
@@ -136,6 +138,14 @@ mod tests {
         assert!(has_cli_action(&[
             "SecretAgentPacer".to_string(),
             "--validate-config".to_string()
+        ]));
+        assert!(has_cli_action(&[
+            "SecretAgentPacer".to_string(),
+            "--diagnose".to_string()
+        ]));
+        assert!(has_cli_action(&[
+            "SecretAgentPacer".to_string(),
+            "--diagnose-json".to_string()
         ]));
         assert!(!has_cli_action(&["SecretAgentPacer".to_string()]));
     }

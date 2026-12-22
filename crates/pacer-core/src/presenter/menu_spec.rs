@@ -16,6 +16,7 @@ use crate::thresholds::Thresholds;
 pub enum UiAction {
     RefreshNow,
     CopyAgentSetupPrompt,
+    CopyTroubleshootingInfo,
     ToggleDemoMode,
     CreateSampleFileMeter,
     ToggleWidgetEnabled,
@@ -274,6 +275,27 @@ impl MenuSpec {
                 checked: None,
             });
         }
+
+        let has_troubleshooting_issue = config_error.is_some()
+            || active.iter().any(|m| {
+                states
+                    .get(&m.id)
+                    .and_then(|s| s.error.as_ref())
+                    .is_some()
+            });
+        items.push(MenuItemSpec::Action {
+            action: UiAction::CopyTroubleshootingInfo,
+            title: "Copy Troubleshooting Info".to_string(),
+            key_equivalent: None,
+            icon_hint: if has_troubleshooting_issue {
+                Some("doc.on.clipboard".to_string())
+            } else {
+                None
+            },
+            emphasized: has_troubleshooting_issue,
+            enabled: true,
+            checked: None,
+        });
 
         let mut meters_submenu = vec![
             MenuItemSpec::Action {
