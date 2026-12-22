@@ -59,7 +59,7 @@ SecretAgentPacer is running inside Apple's App Sandbox.
             format!(
                 "## Mode: Direct / Homebrew (Unsandboxed)
 - Config file: `{config_path}`
-- CLI binary: `{app_binary_path}` (supports `--validate-config`, `--dump`, `--schema`)
+- CLI binary: `{app_binary_path}` (supports `--validate-config`, `--dump`, `--diagnose`, `--schema`)
 - Supported meter source types:
   1. `claude` — Built-in Claude Code OAuth preset (`{{ \"type\": \"claude\" }}`).
   2. `codex` — Built-in ChatGPT / Codex preset (`{{ \"type\": \"codex\" }}`).
@@ -123,7 +123,7 @@ SecretAgentPacer is running inside Apple's App Sandbox.
 
 ## Mode: Windows Desktop
 - Config file: `{config_path}` (typically `%APPDATA%\\SecretAgentPacer\\config.json`)
-- CLI binary: `{app_binary_path}` (supports `--validate-config`, `--dump`, `--schema`)
+- CLI binary: `{app_binary_path}` (supports `--validate-config`, `--dump`, `--diagnose`, `--schema`)
 - Supported meter source types:
   1. `claude` — Built-in Claude Code OAuth preset (`{{ \"type\": \"claude\" }}`).
   2. `codex` — Built-in ChatGPT / Codex preset (`{{ \"type\": \"codex\" }}`).
@@ -160,7 +160,7 @@ SecretAgentPacer is running inside Apple's App Sandbox.
 
 ## Mode: Linux CLI
 - Config file: `{config_path}` (typically `~/.config/secretagentpacer/config.json`)
-- CLI binary: `{app_binary_path}` (supports `--validate-config`, `--dump`, `--schema`)
+- CLI binary: `{app_binary_path}` (supports `--validate-config`, `--dump`, `--diagnose`, `--schema`)
 - Supported meter source types:
   1. `claude` — Built-in Claude Code OAuth preset (`{{ \"type\": \"claude\" }}`).
   2. `codex` — Built-in ChatGPT / Codex preset (`{{ \"type\": \"codex\" }}`).

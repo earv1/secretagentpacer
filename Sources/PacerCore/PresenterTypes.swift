@@ -269,6 +269,7 @@ public struct OnboardingCardModel: Decodable, Equatable, Sendable {
 public enum UiAction: Codable, Equatable, Sendable {
     case refreshNow
     case copyAgentSetupPrompt
+    case copyTroubleshootingInfo
     case toggleDemoMode
     case createSampleFileMeter
     case toggleWidgetEnabled
@@ -290,6 +291,7 @@ public enum UiAction: Codable, Equatable, Sendable {
         switch kind {
         case "refreshNow": self = .refreshNow
         case "copyAgentSetupPrompt": self = .copyAgentSetupPrompt
+        case "copyTroubleshootingInfo": self = .copyTroubleshootingInfo
         case "toggleDemoMode": self = .toggleDemoMode
         case "createSampleFileMeter": self = .createSampleFileMeter
         case "toggleWidgetEnabled": self = .toggleWidgetEnabled
@@ -310,6 +312,7 @@ public enum UiAction: Codable, Equatable, Sendable {
         switch self {
         case .refreshNow: try c.encode("refreshNow", forKey: .kind)
         case .copyAgentSetupPrompt: try c.encode("copyAgentSetupPrompt", forKey: .kind)
+        case .copyTroubleshootingInfo: try c.encode("copyTroubleshootingInfo", forKey: .kind)
         case .toggleDemoMode: try c.encode("toggleDemoMode", forKey: .kind)
         case .createSampleFileMeter: try c.encode("createSampleFileMeter", forKey: .kind)
         case .toggleWidgetEnabled: try c.encode("toggleWidgetEnabled", forKey: .kind)

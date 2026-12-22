@@ -4,8 +4,13 @@ use std::sync::Arc;
 
 use crate::agent_prompt::{AgentPrompt, TargetPlatform};
 use crate::config::PacerConfig;
+use crate::diagnostics::{
+    DiagnosticBundle, build_last_status_report, last_status_path, read_last_status,
+    read_redacted_config, redact_text, render_troubleshooting_markdown,
+};
 use crate::dump_formatter::DumpFormatter;
 use crate::history::UsageHistoryStore;
+use crate::presenter::controller::PlatformKind;
 use crate::providers::factory::{ProviderFactory, ProviderFactoryContext, default_scripts_dir};
 use crate::providers::store::MeterStore;
 use crate::sample_meter::SampleMeterTemplate;
@@ -89,6 +94,8 @@ pub fn run_cli(args: &[String], ctx: &CliContext) -> CliOutcome {
               pacer --create-sample-meter            Add/update a sample file meter and feed JSON\n\
               pacer --validate-config                Validate config.json & zero-secrets policy\n\
               pacer --dump                           Fetch all enabled meters once and print results\n\
+              pacer --diagnose                       Print redacted troubleshooting report (Markdown)\n\
+              pacer --diagnose-json                  Print redacted troubleshooting report (JSON)\n\
               pacer --schema                         Print JSON Schema for config.json & PacerPayload\n\
               pacer --agent-prompt                   Print the Agent Setup Prompt to stdout\n\
               pacer --print-agent-prompt             Alias for --agent-prompt\n\
@@ -198,6 +205,111 @@ pub fn run_cli(args: &[String], ctx: &CliContext) -> CliOutcome {
             cfg.meters.len(),
             cfg.effective_meters().len()
         ));
+    }
+
+    if has_flag(args, "--diagnose") || has_flag(args, "--diagnose-json") {
+        let now = Utc::now();
+        let platform_kind = match ctx.platform {
+            TargetPlatform::MacOS => {
+                if sandboxed {
+                    PlatformKind::MacOSSandboxed
+                } else {
+                    PlatformKind::MacOSDirect
+                }
+            }
+            TargetPlatform::Windows => PlatformKind::Windows,
+            TargetPlatform::Linux => PlatformKind::Linux,
+        };
+
+        let gui_last_status = read_last_status(&config_path);
+        let redacted = read_redacted_config(&config_path);
+
+        let (cfg, config_load_failed, config_error, validation_issues) =
+            match PacerConfig::load(&config_path, sandboxed) {
+                Ok(loaded) => {
+                    let issues = loaded.validate(sandboxed);
+                    let err = if issues.is_empty() {
+                        None
+                    } else {
+                        Some(issues.join("; "))
+                    };
+                    (loaded, false, err, issues)
+                }
+                Err(e) => (
+                    PacerConfig::default_config(sandboxed),
+                    true,
+                    Some(redact_text(&e.to_string())),
+                    Vec::new(),
+                ),
+            };
+
+        let thresholds = cfg.resolved_thresholds();
+        let mut states = std::collections::HashMap::new();
+        let mut samples = std::collections::HashMap::new();
+
+        if !config_load_failed && !cfg.effective_meters().is_empty() {
+            if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                let base_dir = config_path.parent().map(|p| p.to_path_buf());
+                let ctx_factory =
+                    ProviderFactoryContext::new(base_dir, sandboxed, thresholds.clone());
+                let history = Arc::new(UsageHistoryStore::new(None));
+                let mut store = MeterStore::new(&cfg, history, ProviderFactory, &ctx_factory);
+                rt.block_on(store.refresh_all(now, true));
+                samples = store.all_samples();
+                states = store.states;
+            }
+        }
+
+        let status = build_last_status_report(
+            &cfg,
+            &config_path,
+            config_load_failed,
+            config_error.as_deref(),
+            validation_issues,
+            &states,
+            &samples,
+            platform_kind,
+            &ctx.app_version,
+            now,
+            &thresholds,
+        );
+
+        let bundle = DiagnosticBundle {
+            generated_at: now,
+            source: "cli".to_string(),
+            app_version: ctx.app_version.clone(),
+            os: std::env::consts::OS.to_string(),
+            arch: std::env::consts::ARCH.to_string(),
+            platform: platform_kind,
+            sandboxed,
+            config_path: config_path.to_string_lossy().to_string(),
+            last_status_path: last_status_path(&config_path)
+                .to_string_lossy()
+                .to_string(),
+            scripts_dir: ctx.scripts_dir_path.clone(),
+            status,
+            gui_last_status,
+            redacted_config: redacted.content,
+            config_read_error: redacted.read_error,
+        };
+
+        if has_flag(args, "--diagnose-json") {
+            let mut json = serde_json::to_string_pretty(&bundle)
+                .unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"));
+            if !json.ends_with('\n') {
+                json.push('\n');
+            }
+            return CliOutcome::ok(json);
+        } else {
+            let mut md = render_troubleshooting_markdown(&bundle);
+            if !md.ends_with('\n') {
+                md.push('\n');
+            }
+            return CliOutcome::ok(md);
+        }
     }
 
     if has_flag(args, "--dump") {
@@ -346,5 +458,231 @@ mod tests {
         );
         assert_eq!(dump.exit_code, 0);
         assert!(dump.stdout.contains("sample  used=42.0%"));
+    }
+
+    #[test]
+    fn cli_diagnose_and_diagnose_json_handle_valid_missing_broken_and_secret_configs() {
+        use crate::diagnostics::{
+            DiagnosticBundle, LAST_STATUS_SCHEMA_VERSION, LastStatusReport, MeterDiagnosticEntry,
+            write_last_status,
+        };
+        use crate::presenter::PlatformKind;
+
+        let ctx = test_ctx();
+        let dir = std::env::temp_dir().join(format!(
+            "pacer-cli-diagnose-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // 1. Missing config -> exits 0
+        let missing_cfg = dir.join("missing/config.json");
+        let missing_str = missing_cfg.to_string_lossy().to_string();
+        let res_missing = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose-json".into(),
+                "--config".into(),
+                missing_str.clone(),
+            ],
+            &ctx,
+        );
+        assert!(res_missing.handled);
+        assert_eq!(res_missing.exit_code, 0);
+        let bundle_missing: DiagnosticBundle =
+            serde_json::from_str(&res_missing.stdout).expect("parse missing diagnose json");
+        assert!(!bundle_missing.status.config_exists);
+
+        let res_missing_md = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose".into(),
+                "--config".into(),
+                missing_str,
+            ],
+            &ctx,
+        );
+        assert!(res_missing_md.handled);
+        assert_eq!(res_missing_md.exit_code, 0);
+        assert!(res_missing_md.stdout.contains("## Environment"));
+        assert!(res_missing_md.stdout.contains("## Config Status"));
+
+        // 2. Valid config with sample meter + last-status.json -> exits 0 & includes guiLastStatus
+        let valid_dir = dir.join("valid");
+        fs::create_dir_all(&valid_dir).unwrap();
+        let valid_cfg = valid_dir.join("config.json");
+        let valid_str = valid_cfg.to_string_lossy().to_string();
+        let create = run_cli(
+            &[
+                "pacer".into(),
+                "--create-sample-meter".into(),
+                "--config".into(),
+                valid_str.clone(),
+            ],
+            &ctx,
+        );
+        assert_eq!(create.exit_code, 0);
+
+        let gui_status = LastStatusReport {
+            schema_version: LAST_STATUS_SCHEMA_VERSION,
+            updated_at: Utc::now(),
+            app_version: "0.2.0".to_string(),
+            platform: PlatformKind::Linux,
+            sandboxed: false,
+            config_path: valid_str.clone(),
+            config_exists: true,
+            config_load_failed: false,
+            config_error: None,
+            validation_issues: vec![],
+            widget_enabled: true,
+            demo_mode: false,
+            configured_meter_count: 1,
+            active_meter_count: 1,
+            meters: vec![MeterDiagnosticEntry {
+                id: "sample".to_string(),
+                name: "Sample Meter".to_string(),
+                source_type: "file".to_string(),
+                enabled: true,
+                status: "ok".to_string(),
+                error: None,
+                last_success_at: Some(Utc::now()),
+                last_updated_at: Some(Utc::now()),
+                remaining_percent: Some(58.0),
+                window_label: Some("7d".to_string()),
+                resets_at: None,
+                pace_level: None,
+                sample_count: 1,
+            }],
+        };
+        write_last_status(&valid_cfg, &gui_status);
+
+        let res_valid_json = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose-json".into(),
+                "--config".into(),
+                valid_str.clone(),
+            ],
+            &ctx,
+        );
+        assert!(res_valid_json.handled);
+        assert_eq!(res_valid_json.exit_code, 0);
+        let bundle_valid: DiagnosticBundle =
+            serde_json::from_str(&res_valid_json.stdout).expect("parse valid diagnose json");
+        assert!(bundle_valid.status.config_exists);
+        assert!(bundle_valid.status.config_error.is_none());
+        assert!(bundle_valid.gui_last_status.is_some());
+        assert!(
+            bundle_valid
+                .status
+                .meters
+                .iter()
+                .any(|m| m.id == "sample" && m.status == "ok")
+        );
+
+        let res_valid_md = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose".into(),
+                "--config".into(),
+                valid_str,
+            ],
+            &ctx,
+        );
+        assert_eq!(res_valid_md.exit_code, 0);
+        assert!(res_valid_md.stdout.contains("Sample Meter"));
+        assert!(res_valid_md.stdout.contains("## Running App Last Status"));
+
+        // 3. Broken JSON config containing a raw secret -> exits 0, secret redacted
+        let broken_cfg = dir.join("broken.json");
+        let raw_broken_secret = "ghp_1234567890abcdefghijklmnopqrstuvwx";
+        fs::write(
+            &broken_cfg,
+            format!(r#"{{ "version": 1, "apiKey": "{raw_broken_secret}", BROKEN"#),
+        )
+        .unwrap();
+        let broken_str = broken_cfg.to_string_lossy().to_string();
+        let res_broken = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose-json".into(),
+                "--config".into(),
+                broken_str.clone(),
+            ],
+            &ctx,
+        );
+        assert_eq!(res_broken.exit_code, 0);
+        assert!(!res_broken.stdout.contains(raw_broken_secret));
+        let bundle_broken: DiagnosticBundle =
+            serde_json::from_str(&res_broken.stdout).expect("parse broken diagnose json");
+        assert!(bundle_broken.status.config_load_failed);
+        assert!(bundle_broken.status.config_error.is_some());
+
+        let res_broken_md = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose".into(),
+                "--config".into(),
+                broken_str,
+            ],
+            &ctx,
+        );
+        assert_eq!(res_broken_md.exit_code, 0);
+        assert!(!res_broken_md.stdout.contains(raw_broken_secret));
+        assert!(res_broken_md.stdout.contains("[REDACTED]"));
+
+        // 4. Secret-rejected valid JSON config -> exits 0, secret redacted
+        let secret_cfg = dir.join("secret.json");
+        let raw_api_secret = "sk-ant-api03-supersecret9876543210";
+        fs::write(
+            &secret_cfg,
+            format!(
+                r#"{{
+  "version": 1,
+  "meters": [{{
+    "id": "m1",
+    "name": "API",
+    "source": {{
+      "type": "http",
+      "url": "https://api.example.com/usage?api_key={raw_api_secret}",
+      "headers": {{ "Authorization": "Bearer {raw_api_secret}" }}
+    }}
+  }}]
+}}"#
+            ),
+        )
+        .unwrap();
+        let secret_str = secret_cfg.to_string_lossy().to_string();
+        let res_secret_md = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose".into(),
+                "--config".into(),
+                secret_str.clone(),
+            ],
+            &ctx,
+        );
+        assert_eq!(res_secret_md.exit_code, 0);
+        assert!(!res_secret_md.stdout.contains(raw_api_secret));
+        assert!(res_secret_md.stdout.contains("[REDACTED]"));
+
+        let res_secret_json = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose-json".into(),
+                "--config".into(),
+                secret_str,
+            ],
+            &ctx,
+        );
+        assert_eq!(res_secret_json.exit_code, 0);
+        assert!(!res_secret_json.stdout.contains(raw_api_secret));
+        let bundle_secret: DiagnosticBundle =
+            serde_json::from_str(&res_secret_json.stdout).expect("parse secret diagnose json");
+        assert!(bundle_secret.status.config_load_failed);
+        assert!(bundle_secret.status.config_error.is_some());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

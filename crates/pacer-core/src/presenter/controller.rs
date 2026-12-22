@@ -7,6 +7,10 @@ use std::sync::Arc;
 
 use crate::agent_prompt::{AgentPrompt, TargetPlatform};
 use crate::config::PacerConfig;
+use crate::diagnostics::{
+    DiagnosticBundle, LastStatusReport, build_last_status_report, last_status_path,
+    read_redacted_config, render_troubleshooting_markdown, write_last_status,
+};
 use crate::history::UsageHistoryStore;
 use crate::models::{MeterId, UsageSnapshot};
 use crate::presenter::menu_spec::{HostEffect, MenuSpec, UiAction, UiSnapshot};
@@ -125,7 +129,7 @@ impl AppController {
         let factory = ProviderFactory;
         let store = MeterStore::new(&config, history, factory, &context);
 
-        Self {
+        let ctrl = Self {
             config,
             config_path: init.config_path,
             applied_base_dir: base_dir,
@@ -139,7 +143,64 @@ impl AppController {
             local_offset_secs: init.local_offset_secs,
             context,
             store,
+        };
+        ctrl.persist_last_status(Utc::now());
+        ctrl
+    }
+
+    pub fn last_status_report(&self, now: DateTime<Utc>) -> LastStatusReport {
+        let sandboxed = self.platform.is_sandboxed();
+        let validation_issues = if self.config_load_failed {
+            Vec::new()
+        } else {
+            self.config.validate(sandboxed)
+        };
+        let thresholds = self.config.resolved_thresholds();
+        let samples = self.store.all_samples();
+        build_last_status_report(
+            &self.config,
+            &self.config_path,
+            self.config_load_failed,
+            self.config_error.as_deref(),
+            validation_issues,
+            &self.store.states,
+            &samples,
+            self.platform,
+            env!("CARGO_PKG_VERSION"),
+            now,
+            &thresholds,
+        )
+    }
+
+    pub fn diagnostic_bundle(&self, now: DateTime<Utc>) -> DiagnosticBundle {
+        let status = self.last_status_report(now);
+        let redacted = read_redacted_config(&self.config_path);
+        DiagnosticBundle {
+            generated_at: now,
+            source: "app".to_string(),
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            os: std::env::consts::OS.to_string(),
+            arch: std::env::consts::ARCH.to_string(),
+            platform: self.platform,
+            sandboxed: self.platform.is_sandboxed(),
+            config_path: self.config_path.to_string_lossy().to_string(),
+            last_status_path: last_status_path(&self.config_path)
+                .to_string_lossy()
+                .to_string(),
+            scripts_dir: self
+                .scripts_dir
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string()),
+            status,
+            gui_last_status: None,
+            redacted_config: redacted.content,
+            config_read_error: redacted.read_error,
         }
+    }
+
+    fn persist_last_status(&self, now: DateTime<Utc>) {
+        let report = self.last_status_report(now);
+        write_last_status(&self.config_path, &report);
     }
 
     pub fn config(&self) -> &PacerConfig {
@@ -228,10 +289,19 @@ impl AppController {
                 effects.push(HostEffect::CopyToClipboard { text: prompt });
                 effects.push(HostEffect::ScheduleBannerClear { after_seconds: 6.0 });
             }
+            UiAction::CopyTroubleshootingInfo => {
+                let bundle = self.diagnostic_bundle(now);
+                let text = render_troubleshooting_markdown(&bundle);
+                self.status_banner = Some(
+                    "Troubleshooting info copied — paste into any AI chat".to_string(),
+                );
+                effects.push(HostEffect::CopyToClipboard { text });
+                effects.push(HostEffect::ScheduleBannerClear { after_seconds: 5.0 });
+            }
             UiAction::ToggleDemoMode => {
                 if self.can_save_config() {
                     let next = self.config.with_demo_mode(!self.config.is_demo_mode());
-                    if self.save_and_apply(next) {
+                    if self.save_and_apply(next, now) {
                         refresh = RefreshPlan::All { force: true };
                     }
                 } else {
@@ -242,7 +312,7 @@ impl AppController {
                 if self.can_save_config() {
                     let will_enable = !self.config.is_enabled();
                     let next = self.config.with_widget_enabled(will_enable);
-                    if self.save_and_apply(next) && will_enable {
+                    if self.save_and_apply(next, now) && will_enable {
                         refresh = RefreshPlan::All { force: true };
                     }
                 } else {
@@ -260,7 +330,7 @@ impl AppController {
                         .unwrap_or(false);
                     let next_enabled = !current;
                     let next = self.config.with_meter_enabled(next_enabled, &id);
-                    if self.save_and_apply(next) && next_enabled {
+                    if self.save_and_apply(next, now) && next_enabled {
                         refresh = RefreshPlan::Ids {
                             ids: vec![id],
                             force: true,
@@ -275,7 +345,7 @@ impl AppController {
                     match self.create_sample_meter_files(now) {
                         Ok(()) => {
                             let next = SampleMeterTemplate::upserting_sample_meter(&self.config);
-                            if self.save_and_apply(next) {
+                            if self.save_and_apply(next, now) {
                                 self.status_banner = Some(
                                     "Created Sample File Meter (feeds/sample-meter.json)"
                                         .to_string(),
@@ -385,6 +455,7 @@ impl AppController {
             }
         }
 
+        self.persist_last_status(now);
         ControllerOutcome {
             snapshot: self.snapshot(now),
             effects: Vec::new(),
@@ -447,19 +518,21 @@ impl AppController {
         now: DateTime<Utc>,
     ) -> UiSnapshot {
         self.store.finish_refresh(results, now);
+        self.persist_last_status(now);
         self.snapshot(now)
     }
 
     pub async fn refresh(&mut self, plan: RefreshPlan, now: DateTime<Utc>) -> UiSnapshot {
         let due = self.begin_refresh(plan, now);
         if due.is_empty() {
+            self.persist_last_status(now);
             return self.snapshot(now);
         }
         let results = MeterStore::execute_refresh_tasks(due, now).await;
         self.finish_refresh(results, now)
     }
 
-    fn save_and_apply(&mut self, next: PacerConfig) -> bool {
+    fn save_and_apply(&mut self, next: PacerConfig, now: DateTime<Utc>) -> bool {
         if let Err(err) = next.save(&self.config_path) {
             self.status_banner = Some(format!("Failed to save config.json: {err}"));
             return false;
@@ -478,6 +551,7 @@ impl AppController {
         self.context.thresholds = next.resolved_thresholds();
         self.config = next;
         self.store.apply_config(&self.config, &self.context);
+        self.persist_last_status(now);
         true
     }
 
