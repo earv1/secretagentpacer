@@ -320,13 +320,15 @@ fn paint_timeline_chart(
     if !chart.is_finished {
         if let (Some((avg_s, avg_e)), Some(surplus)) = (chart.average_line, chart.surplus_percent) {
             if surplus.abs() >= 0.5 && (avg_e.x - avg_s.x).abs() > 1.0 {
-                let t = ((avg_e.x - chart.plot_rect.x) / chart.plot_rect.width).clamp(0.0, 1.0);
-                let diag_y = origin_y + (chart.plot_rect.y + t * chart.plot_rect.height) as f32;
-                let wedge = [
-                    (avg_s.x as f32, origin_y + avg_s.y as f32),
-                    (avg_e.x as f32, origin_y + avg_e.y as f32),
-                    (avg_e.x as f32, diag_y),
-                ];
+                let ts = ((avg_s.x - chart.plot_rect.x) / chart.plot_rect.width).clamp(0.0, 1.0);
+                let te = ((avg_e.x - chart.plot_rect.x) / chart.plot_rect.width).clamp(0.0, 1.0);
+                let diag_s_y = origin_y + (chart.plot_rect.y + ts * chart.plot_rect.height) as f32;
+                let diag_e_y = origin_y + (chart.plot_rect.y + te * chart.plot_rect.height) as f32;
+                let sx = avg_s.x as f32;
+                let sy = origin_y + avg_s.y as f32;
+                let ex = avg_e.x as f32;
+                let ey = origin_y + avg_e.y as f32;
+
                 let wedge_color = if model.level == PaceLevel::Unknown {
                     with_alpha(theme.unknown, 0.10)
                 } else if surplus >= 0.0 {
@@ -339,7 +341,21 @@ fn paint_timeline_chart(
                     };
                     with_alpha(base, if theme.is_dark() { 0.13 } else { 0.10 })
                 };
-                canvas.fill_polygon(&wedge, wedge_color);
+
+                let ds = sy - diag_s_y;
+                let de = ey - diag_e_y;
+                if ds * de < 0.0 {
+                    let u = ds / (ds - de);
+                    let ix = sx + u * (ex - sx);
+                    let iy = sy + u * (ey - sy);
+                    let tri1 = [(sx, sy), (ix, iy), (sx, diag_s_y)];
+                    let tri2 = [(ix, iy), (ex, ey), (ex, diag_e_y)];
+                    canvas.fill_polygon(&tri1, wedge_color);
+                    canvas.fill_polygon(&tri2, wedge_color);
+                } else {
+                    let quad = [(sx, sy), (ex, ey), (ex, diag_e_y), (sx, diag_s_y)];
+                    canvas.fill_polygon(&quad, wedge_color);
+                }
             }
         }
     }

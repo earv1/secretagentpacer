@@ -71,6 +71,76 @@ final class BreakEvenGraphAndPaceTests: XCTestCase {
         XCTAssertNil(graph.projectionStartPoint)
     }
 
+    func testBreakEvenGraphFitsLast24hTrendAndFallsBackWhenShort() {
+        let week: TimeInterval = 604_800
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let reset = start.addingTimeInterval(week)
+        let now = start.addingTimeInterval(4 * 86_400)
+
+        // Slow burn days 0..3, steep burn day 3..4 (30%/day)
+        let steepSamples = [
+            UsageSample(timestamp: start.addingTimeInterval(1 * 86_400), usedPercent: 3),
+            UsageSample(timestamp: start.addingTimeInterval(3 * 86_400), usedPercent: 10),
+            UsageSample(timestamp: start.addingTimeInterval(3.5 * 86_400), usedPercent: 25),
+            UsageSample(timestamp: now, usedPercent: 40),
+        ]
+        let steepSnap = UsageSnapshot(
+            meterID: "m1",
+            usedPercent: 40,
+            windowSeconds: week,
+            resetsAt: reset,
+            source: "http",
+            observedAt: now,
+            fetchedAt: now
+        )
+        let steepGraph = BreakEvenGraph.make(snapshot: steepSnap, samples: steepSamples, now: now, thresholds: .default)
+        XCTAssertEqual(steepGraph.averageLineStart?.x ?? -1, 3.0 / 7.0, accuracy: 1e-4)
+        XCTAssertEqual(steepGraph.averageLineEnd?.x ?? -1, 4.0 / 7.0, accuracy: 1e-4)
+        XCTAssertEqual(steepGraph.averageRatePerWindow ?? -1, 2.1, accuracy: 1e-4)
+        XCTAssertTrue(steepGraph.depletesBeforeReset)
+
+        // Heavy burn days 0..3, flat last 24h -> horizontal projection preserving 40% remaining
+        let flatSamples = [
+            UsageSample(timestamp: start.addingTimeInterval(1 * 86_400), usedPercent: 25),
+            UsageSample(timestamp: start.addingTimeInterval(3 * 86_400), usedPercent: 60),
+            UsageSample(timestamp: now, usedPercent: 60),
+        ]
+        let flatSnap = UsageSnapshot(
+            meterID: "m1",
+            usedPercent: 60,
+            windowSeconds: week,
+            resetsAt: reset,
+            source: "http",
+            observedAt: now,
+            fetchedAt: now
+        )
+        let flatGraph = BreakEvenGraph.make(snapshot: flatSnap, samples: flatSamples, now: now, thresholds: .default)
+        XCTAssertEqual(flatGraph.averageLineStart?.x ?? -1, 3.0 / 7.0, accuracy: 1e-4)
+        XCTAssertEqual(flatGraph.averageRatePerWindow ?? -1, 0.0, accuracy: 1e-6)
+        XCTAssertFalse(flatGraph.depletesBeforeReset)
+        XCTAssertEqual(flatGraph.projectedRemainingPercent ?? -1, 40.0, accuracy: 1e-4)
+
+        // 5h window falls back to full elapsed time from (0, 1)
+        let fiveH: TimeInterval = 5 * 3600
+        let now3h = start.addingTimeInterval(3 * 3600)
+        let shortSamples = [
+            UsageSample(timestamp: start.addingTimeInterval(1 * 3600), usedPercent: 15),
+            UsageSample(timestamp: now3h, usedPercent: 45),
+        ]
+        let shortSnap = UsageSnapshot(
+            meterID: "m1",
+            usedPercent: 45,
+            windowSeconds: fiveH,
+            resetsAt: start.addingTimeInterval(fiveH),
+            source: "http",
+            observedAt: now3h,
+            fetchedAt: now3h
+        )
+        let shortGraph = BreakEvenGraph.make(snapshot: shortSnap, samples: shortSamples, now: now3h, thresholds: .default)
+        XCTAssertEqual(shortGraph.averageLineStart?.x ?? -1, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(shortGraph.averageLineStart?.y ?? -1, 1.0, accuracy: 1e-6)
+    }
+
     func testPresetsParsersClaudeAndCodex() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let claudeJSON = """
