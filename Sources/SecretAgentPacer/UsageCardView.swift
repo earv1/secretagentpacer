@@ -336,13 +336,12 @@ final class UsageCardView: NSView {
            let surplus = chart.surplusPercent,
            abs(surplus) >= 0.5,
            abs(avg.end.x - avg.start.x) > 1.0 {
-            let t = min(1.0, max(0.0, (avg.end.x - chart.plotRect.x) / chart.plotRect.width))
-            let diagY = plotRect.minY + CGFloat(t) * plotRect.height
-            let wedge = NSBezierPath()
-            wedge.move(to: avg.start.cgPoint)
-            wedge.line(to: avg.end.cgPoint)
-            wedge.line(to: CGPoint(x: CGFloat(avg.end.x), y: diagY))
-            wedge.close()
+            let ts = min(1.0, max(0.0, (avg.start.x - chart.plotRect.x) / chart.plotRect.width))
+            let te = min(1.0, max(0.0, (avg.end.x - chart.plotRect.x) / chart.plotRect.width))
+            let diagStartY = plotRect.minY + CGFloat(ts) * plotRect.height
+            let diagEndY = plotRect.minY + CGFloat(te) * plotRect.height
+            let avgStart = avg.start.cgPoint
+            let avgEnd = avg.end.cgPoint
 
             let wedgeColor: NSColor
             if model.level == .unknown {
@@ -354,7 +353,37 @@ final class UsageCardView: NSView {
                 wedgeColor = deficitBase.withAlphaComponent(isDarkAppearance ? 0.13 : 0.10)
             }
             wedgeColor.setFill()
-            wedge.fill()
+
+            let ds = avgStart.y - diagStartY
+            let de = avgEnd.y - diagEndY
+            if ds * de < 0 {
+                let u = ds / (ds - de)
+                let ix = avgStart.x + u * (avgEnd.x - avgStart.x)
+                let iy = avgStart.y + u * (avgEnd.y - avgStart.y)
+                let crossPt = CGPoint(x: ix, y: iy)
+
+                let tri1 = NSBezierPath()
+                tri1.move(to: avgStart)
+                tri1.line(to: crossPt)
+                tri1.line(to: CGPoint(x: avgStart.x, y: diagStartY))
+                tri1.close()
+                tri1.fill()
+
+                let tri2 = NSBezierPath()
+                tri2.move(to: crossPt)
+                tri2.line(to: avgEnd)
+                tri2.line(to: CGPoint(x: avgEnd.x, y: diagEndY))
+                tri2.close()
+                tri2.fill()
+            } else {
+                let quad = NSBezierPath()
+                quad.move(to: avgStart)
+                quad.line(to: avgEnd)
+                quad.line(to: CGPoint(x: avgEnd.x, y: diagEndY))
+                quad.line(to: CGPoint(x: avgStart.x, y: diagStartY))
+                quad.close()
+                quad.fill()
+            }
         }
 
         // 4. Break-even diagonal
