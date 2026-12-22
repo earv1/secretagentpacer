@@ -103,13 +103,15 @@ SecretAgentPacer is running inside Apple's App Sandbox.
 - **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Only use credential references ({credential_refs}), or let a local collector script invoke a supported CLI.
 - **Never scan unrelated credential stores or print/echo raw secret values into chat.** Only inspect the specific tools or config paths I confirm.
 - **Prefer supported provider usage CLI commands (where permitted by the provider's ToS)** so each tool handles its own credentials, rather than reading, extracting, or reusing its internal tokens directly.
+- **Never scrape browser cookies or Electron/desktop app credential databases.** If I only use a web or desktop app (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`) and do not have the provider's CLI installed locally, **ask first** before installing anything, then guide me step-by-step through installing and signing into the provider's official CLI — or configure an official API-key `http` meter where available.
 
 {payload_contract}
 
 ## Steps to Perform
 1. Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer, and only inspect the specific tools or config paths I confirm. Prefer supported provider usage CLI commands (where permitted by the provider's ToS) so each tool handles its own credentials instead of reading or extracting its tokens directly, and never scan unrelated credentials or print/echo secret values.
-2. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
-3. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
+2. If I only use a web or desktop app (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`) and don't have the provider's CLI installed locally, **ask first** whether I want to install the provider's official CLI (never install anything without asking) and guide me step-by-step through installing and signing into it — or use an official API-key `http` meter where available. Never scrape browser cookies or Electron/desktop app credential databases.
+3. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
+4. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
 {verify_section}",
             payload_contract = Self::payload_contract()
         )
@@ -133,13 +135,15 @@ SecretAgentPacer is running inside Apple's App Sandbox.
 - **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Only use credential references (`auth.tokenFile` pointing to a restricted file, `auth.env`, or Windows Credential Manager via `auth.keychainAccount`), or let a local collector script invoke a supported CLI.
 - **Never scan unrelated credential stores or print/echo raw secret values into chat.** Only inspect the specific tools or config paths I confirm.
 - **Prefer supported provider usage CLI commands (where permitted by the provider's ToS)** so each tool handles its own credentials, rather than reading, extracting, or reusing its internal tokens directly.
+- **Never scrape browser cookies or Electron/desktop app credential databases.** If I only use a web or desktop app (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`) and do not have the provider's CLI installed locally, **ask first** before installing anything, then guide me step-by-step through installing and signing into the provider's official CLI — or configure an official API-key `http` meter where available.
 
 {payload_contract}
 
 ## Steps to Perform
 1. Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer, and only inspect the specific tools or config paths I confirm. Prefer supported provider usage CLI commands (where permitted by the provider's ToS) so each tool handles its own credentials instead of reading or extracting its tokens directly, and never scan unrelated credentials or print/echo secret values.
-2. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
-3. Write any needed helper scripts or token files (outside `config.json`).
+2. If I only use a web or desktop app (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`) and don't have the provider's CLI installed locally, **ask first** whether I want to install the provider's official CLI (never install anything without asking) and guide me step-by-step through installing and signing into it — or use an official API-key `http` meter where available. Never scrape browser cookies or Electron/desktop app credential databases.
+3. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
+4. Write any needed helper scripts or token files (outside `config.json`).
 ## Verification
 1. Validate config (schema + zero-secrets check):
    `\"{app_binary_path}\" --validate-config --config \"{config_path}\"`
@@ -168,13 +172,15 @@ SecretAgentPacer is running inside Apple's App Sandbox.
 - **NEVER put raw API keys, Bearer tokens, cookies, or JWTs inside `config.json`.** SecretAgentPacer rejects configs containing inline secrets. Only use credential references (`auth.tokenFile` pointing to a `chmod 600` file or `auth.env`), or let a local collector script invoke a supported CLI.
 - **Never scan unrelated credential stores or print/echo raw secret values into chat.** Only inspect the specific tools or config paths I confirm.
 - **Prefer supported provider usage CLI commands (where permitted by the provider's ToS)** so each tool handles its own credentials, rather than reading, extracting, or reusing its internal tokens directly.
+- **Never scrape browser cookies or Electron/desktop app credential databases.** If I only use a web or desktop app (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`) and do not have the provider's CLI installed locally, **ask first** before installing anything, then guide me step-by-step through installing and signing into the provider's official CLI — or configure an official API-key `http` meter where available.
 
 {payload_contract}
 
 ## Steps to Perform
 1. Ask me first which AI tools, quota APIs, or usage budgets I want to track on this computer, and only inspect the specific tools or config paths I confirm. Prefer supported provider usage CLI commands (where permitted by the provider's ToS) so each tool handles its own credentials instead of reading or extracting its tokens directly, and never scan unrelated credentials or print/echo secret values.
-2. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
-3. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
+2. If I only use a web or desktop app (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`) and don't have the provider's CLI installed locally, **ask first** whether I want to install the provider's official CLI (never install anything without asking) and guide me step-by-step through installing and signing into it — or use an official API-key `http` meter where available. Never scrape browser cookies or Electron/desktop app credential databases.
+3. Write (or update) `{config_path}` with `\"version\": 1`, `\"enabled\": true`, `\"demoMode\": false`, and one entry in `\"meters\"` per quota I want tracked.
+4. Write any needed helper scripts or `chmod 600` token files (outside `config.json`).
 ## Verification
 1. Validate config (schema + zero-secrets check):
    `\"{app_binary_path}\" --validate-config --config \"{config_path}\"`
@@ -336,6 +342,44 @@ mod tests {
                 !prompt.contains("~/Library/Application Scripts"),
                 "Linux prompt (sandboxed={sandboxed}) must not reference macOS Application Scripts"
             );
+        }
+    }
+    #[test]
+    fn prompt_guides_web_and_desktop_users_without_cookie_scraping_all_platforms() {
+        for platform in all_platforms() {
+            for sandboxed in [false, true] {
+                let prompt = AgentPrompt::render(
+                    sandboxed,
+                    "/tmp/config.json",
+                    None,
+                    "pacer",
+                    platform,
+                );
+                let lower = prompt.to_lowercase();
+
+                assert!(
+                    lower.contains("claude.ai")
+                        && lower.contains("claude desktop")
+                        && lower.contains("chatgpt.com"),
+                    "{platform:?} (sandboxed={sandboxed}) must cover web/desktop app users"
+                );
+                assert!(
+                    lower.contains("ask first")
+                        && lower.contains("never install anything without asking")
+                        && lower.contains("guide me step-by-step through installing and signing into"),
+                    "{platform:?} (sandboxed={sandboxed}) must ask first and guide step-by-step through installing/signing into the official CLI"
+                );
+                assert!(
+                    lower.contains("official api-key `http` meter"),
+                    "{platform:?} (sandboxed={sandboxed}) must mention official API-key http meter alternative"
+                );
+                assert!(
+                    lower.contains(
+                        "never scrape browser cookies or electron/desktop app credential databases"
+                    ),
+                    "{platform:?} (sandboxed={sandboxed}) must explicitly forbid scraping browser cookies or desktop app credential databases"
+                );
+            }
         }
     }
 }
