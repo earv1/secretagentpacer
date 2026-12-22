@@ -1,0 +1,57 @@
+# SecretAgentPacer
+
+> Free, open-source macOS menu bar, Windows system tray, and Linux CLI utility for tracking AI coding quotas, API budgets, and resetting rate limits with 100% -> 0% burn-down pace graphs.
+
+## Canonical Documentation
+
+- [README](https://github.com/earv1/secretagentpacer/blob/main/README.md): Overview, installation (Homebrew, DMG, Windows MSI, source), and CLI reference.
+- [Troubleshooting Guide](https://github.com/earv1/secretagentpacer/blob/main/docs/TROUBLESHOOTING.md): Fastest workflows for web-browser AI chats and local coding agents, config/status paths, and common meter fixes.
+- [Connectors & Config Reference](https://github.com/earv1/secretagentpacer/blob/main/docs/CONNECTORS.md): `PacerPayload` contract, `http` JSONPath extraction, `file`, `command`, `script`, `claude`/`codex` presets, and `auth` indirection.
+- [Agent Setup Prompt](https://github.com/earv1/secretagentpacer/blob/main/docs/SETUP_PROMPT.md): Ready-to-paste setup prompt for configuring meters safely with a coding agent.
+- [Mac App Store & Direct Distribution](https://github.com/earv1/secretagentpacer/blob/main/docs/APP_STORE.md): Sandbox capabilities, Application Scripts directory, and Direct vs App Store differences.
+- [Privacy Policy](https://github.com/earv1/secretagentpacer/blob/main/docs/PRIVACY.md): Zero telemetry, local-only data handling.
+- [Agent Skill (`SKILL.md`)](https://github.com/earv1/secretagentpacer/blob/main/skills/secretagentpacer/SKILL.md): Standard Agent Skills runbook for Claude Code, Codex, `pi`, Cursor, and other local coding agents.
+
+## Active `config.json` & `last-status.json` Paths
+
+`last-status.json` is written automatically alongside `config.json` on every config load/reload and refresh by the running GUI app.
+
+- **macOS (Direct / Homebrew / DMG)**:
+  - `~/.config/secretagentpacer/config.json`
+  - `~/.config/secretagentpacer/last-status.json`
+- **macOS (App Store Sandbox)**:
+  - Default container: `~/Library/Containers/com.earv1.SecretAgentPacer/Data/Library/Application Support/SecretAgentPacer/config.json` (and `last-status.json` in the same folder)
+  - User-selected folder (**Choose Config Folder…**): `<selected-folder>/config.json` and `<selected-folder>/last-status.json`
+  - Sandboxed scripts directory: `~/Library/Application Scripts/com.earv1.SecretAgentPacer/`
+- **Windows**:
+  - `%APPDATA%\SecretAgentPacer\config.json` (falls back to `%USERPROFILE%\.config\secretagentpacer\config.json` if `%APPDATA%\SecretAgentPacer\config.json` does not exist yet)
+  - `last-status.json` sits right next to the active `config.json`
+- **Linux**:
+  - `~/.config/secretagentpacer/config.json`
+  - `~/.config/secretagentpacer/last-status.json`
+- **Overrides (any OS)**:
+  - CLI flag: `--config /path/to/config.json`
+  - Environment variable: `SECRETAGENTPACER_CONFIG=/path/to/config.json`
+
+## Quick Diagnostic Workflow
+
+### For Web-Browser AI Chats (claude.ai, chatgpt.com, Gemini, etc.)
+
+Ask the user to open the SecretAgentPacer menu bar / system tray dropdown, click **Copy Troubleshooting Info**, and paste the output into chat. It produces a secret-redacted diagnostic bundle containing the app version, OS, build mode (Direct vs App Store Sandbox), active `config.json` path, parse/validation/secret-guard errors, redacted `config.json`, and per-meter status/errors.
+
+### For Local Coding Agents (Claude Code, Codex, `pi`, Cursor, etc.)
+
+1. Read `last-status.json` next to the active `config.json` to see what the **running GUI app itself** observed (including GUI-only `PATH`, sandbox, or parse errors).
+2. Run diagnostics from the terminal:
+   - `pacer --diagnose` — human-readable summary of config path, validation, and per-meter status
+   - `pacer --diagnose-json` — structured JSON diagnostic report
+   - `pacer --validate-config` — validate JSON schema and zero-secrets guard (add `--sandbox-sim` to test Mac App Store rules)
+   - `pacer --dump` — run a live fetch of all enabled meters and print pace/projection output
+   - *(On macOS without Homebrew `pacer` on `PATH`, invoke `/Applications/SecretAgentPacer.app/Contents/MacOS/SecretAgentPacer` with the same flags.)*
+
+## Non-Negotiable Safety Rules
+
+- **Zero secrets in `config.json`**: Never place raw API keys, Bearer tokens, cookies, JWTs, `Authorization` headers, or secret URL query parameters in `config.json` (the config loader rejects them). Use `auth.tokenFile` (`chmod 600` file), `auth.env`, or `auth.keychainAccount`.
+- **No cookie or credential scraping**: Never scrape browser cookies, Electron/desktop app databases, or extract another tool's local credentials, OAuth tokens, or Keychain items.
+- **Never print secrets**: Never echo, log, or paste raw secret values into chat.
+- **Ask before installing CLIs**: If the user only uses a web/desktop app and lacks a provider's official CLI, ask for permission before installing anything.

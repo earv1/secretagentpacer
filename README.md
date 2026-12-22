@@ -130,11 +130,19 @@ Installed via Homebrew as **`pacer`** (or invoke the app binary directly at `/Ap
 ```bash
 pacer --init-config            # Create starter ~/.config/secretagentpacer/config.json
 pacer --validate-config        # Validate JSON schema + zero-secrets policy
+pacer --diagnose               # Print human-readable config & meter diagnostics
+pacer --diagnose-json          # Print structured JSON diagnostic report
 pacer --dump                   # Fetch all enabled meters once and print pace/projection
 pacer --schema                 # Print JSON Schema (Draft 2020-12) for config & PacerPayload
 pacer --agent-prompt           # Print the Agent Setup Prompt
 pacer --render-preview ./out   # Render dark & light menu preview PNGs
 ```
+
+## Troubleshooting & AI Help
+
+- **Fastest way (web-browser AI chats & local agents):** Click **Copy Troubleshooting Info** in the SecretAgentPacer menu bar / system tray dropdown and paste the secret-redacted diagnostic bundle into any AI chat (claude.ai, chatgpt.com, Gemini, Claude Code, Codex, `pi`, etc.).
+- **Local coding agents:** Inspect `last-status.json` right next to your active `config.json`, or run `pacer --diagnose` / `pacer --diagnose-json`.
+- **Docs & agent discovery:** See [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) for common fixes and exact paths, [`llms.txt`](llms.txt) for a concise LLM index, and [`skills/secretagentpacer/SKILL.md`](skills/secretagentpacer/SKILL.md) (copy or symlink `skills/secretagentpacer/` into your coding agent's skills folder for automatic troubleshooting and setup).
 
 ## Minimal Universal JSON Payload (`PacerPayload`)
 
