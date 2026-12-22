@@ -407,6 +407,16 @@ impl AppController {
     }
 
     pub fn reload_config_from_disk(&mut self, now: DateTime<Utc>) -> ControllerOutcome {
+        self.reload_config_from_disk_inner(now, false)
+    }
+
+    fn reload_config_from_disk_inner(
+        &mut self,
+        now: DateTime<Utc>,
+        force_persist: bool,
+    ) -> ControllerOutcome {
+        let prev_load_failed = self.config_load_failed;
+        let prev_error = self.config_error.clone();
         let prev_ids: HashSet<MeterId> = self
             .config
             .effective_meters()
@@ -416,6 +426,7 @@ impl AppController {
         let sandboxed = self.platform.is_sandboxed();
         let base_dir = self.config_path.parent().map(|p| p.to_path_buf());
 
+        let mut changed = false;
         let mut refresh = RefreshPlan::None;
         match PacerConfig::load(&self.config_path, sandboxed) {
             Ok(loaded) => {
@@ -426,7 +437,7 @@ impl AppController {
                     Some(issues.join("; "))
                 };
                 self.config_load_failed = false;
-                let changed = loaded != self.config || base_dir != self.applied_base_dir;
+                changed = loaded != self.config || base_dir != self.applied_base_dir;
                 self.config = loaded;
                 if changed {
                     self.applied_base_dir = base_dir.clone();
@@ -455,7 +466,13 @@ impl AppController {
             }
         }
 
-        self.persist_last_status(now);
+        if force_persist
+            || changed
+            || self.config_load_failed != prev_load_failed
+            || self.config_error != prev_error
+        {
+            self.persist_last_status(now);
+        }
         ControllerOutcome {
             snapshot: self.snapshot(now),
             effects: Vec::new(),
@@ -464,8 +481,9 @@ impl AppController {
     }
 
     pub fn set_config_path(&mut self, path: PathBuf, now: DateTime<Utc>) -> ControllerOutcome {
+        let path_changed = self.config_path != path;
         self.config_path = path;
-        let outcome = self.reload_config_from_disk(now);
+        let outcome = self.reload_config_from_disk_inner(now, path_changed);
         ControllerOutcome {
             snapshot: outcome.snapshot,
             effects: outcome.effects,
@@ -655,5 +673,72 @@ mod tests {
                 force: true
             }
         );
+    }
+    #[test]
+    fn reload_config_from_disk_skips_last_status_write_when_unchanged_and_writes_on_changes() {
+        let dir = std::env::temp_dir().join(format!("pacer-ctrl-3-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.json");
+        PacerConfig::default_config(false).save(&cfg_path).unwrap();
+
+        let now = Utc::now();
+        let mut ctrl = AppController::new(make_init(cfg_path.clone()));
+        let status_path = last_status_path(&cfg_path);
+        assert!(status_path.exists());
+
+        // Write a sentinel to last-status.json; unchanged reload must NOT touch it.
+        fs::write(&status_path, "sentinel-unchanged").unwrap();
+        ctrl.reload_config_from_disk(now);
+        assert_eq!(fs::read_to_string(&status_path).unwrap(), "sentinel-unchanged");
+
+        // Changing config.json MUST rewrite last-status.json.
+        PacerConfig::default_config(false)
+            .with_demo_mode(true)
+            .save(&cfg_path)
+            .unwrap();
+        ctrl.reload_config_from_disk(now);
+        let after_change = fs::read_to_string(&status_path).unwrap();
+        assert_ne!(after_change, "sentinel-unchanged");
+        let parsed: LastStatusReport = serde_json::from_str(&after_change).unwrap();
+        assert!(parsed.demo_mode);
+
+        // Reloading again with no further change must NOT touch last-status.json.
+        fs::write(&status_path, "sentinel-unchanged-2").unwrap();
+        ctrl.reload_config_from_disk(now);
+        assert_eq!(fs::read_to_string(&status_path).unwrap(), "sentinel-unchanged-2");
+
+        // Breaking config.json MUST rewrite last-status.json with config_load_failed = true.
+        fs::write(&cfg_path, "{ broken json").unwrap();
+        ctrl.reload_config_from_disk(now);
+        let after_break = fs::read_to_string(&status_path).unwrap();
+        assert_ne!(after_break, "sentinel-unchanged-2");
+        let parsed: LastStatusReport = serde_json::from_str(&after_break).unwrap();
+        assert!(parsed.config_load_failed);
+
+        // Reloading again while still broken with the exact same error must NOT rewrite.
+        fs::write(&status_path, "sentinel-still-broken").unwrap();
+        ctrl.reload_config_from_disk(now);
+        assert_eq!(fs::read_to_string(&status_path).unwrap(), "sentinel-still-broken");
+
+        // Recovering config.json MUST rewrite last-status.json with config_load_failed = false.
+        PacerConfig::default_config(false).save(&cfg_path).unwrap();
+        ctrl.reload_config_from_disk(now);
+        let after_recover = fs::read_to_string(&status_path).unwrap();
+        assert_ne!(after_recover, "sentinel-still-broken");
+        let parsed: LastStatusReport = serde_json::from_str(&after_recover).unwrap();
+        assert!(!parsed.config_load_failed);
+
+        // Switching config path via set_config_path MUST persist last-status.json in the new dir.
+        let dir2 = std::env::temp_dir().join(format!("pacer-ctrl-3b-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir2);
+        fs::create_dir_all(&dir2).unwrap();
+        let cfg_path_2 = dir2.join("config.json");
+        PacerConfig::default_config(false).save(&cfg_path_2).unwrap();
+        ctrl.set_config_path(cfg_path_2.clone(), now);
+        assert!(last_status_path(&cfg_path_2).exists());
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir2);
     }
 }

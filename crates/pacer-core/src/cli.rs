@@ -685,4 +685,64 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn cli_diagnose_handles_multibyte_utf8_in_config_and_last_status() {
+        let dir = std::env::temp_dir().join(format!(
+            "pacer-cli-diagnose-utf8-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let cfg_path = dir.join("config.json");
+        let cfg_str = cfg_path.to_string_lossy().to_string();
+        fs::write(
+            &cfg_path,
+            r#"{
+  "version": 1,
+  "meters": [
+    {
+      "id": "codex-utf8",
+      "name": "Codex — 日本語 … 🔑",
+      "source": {
+        "type": "demo",
+        "percent": 42,
+        "label": "Codex login expired 127d 4h ago — run `codex` once to refresh it."
+      }
+    }
+  ]
+}"#,
+        )
+        .unwrap();
+
+        let ctx = CliContext::default();
+        let res_md = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose".into(),
+                "--config".into(),
+                cfg_str.clone(),
+            ],
+            &ctx,
+        );
+        assert_eq!(res_md.exit_code, 0);
+        assert!(res_md.stdout.contains("Codex — 日本語 … 🔑"));
+
+        let res_json = run_cli(
+            &[
+                "pacer".into(),
+                "--diagnose-json".into(),
+                "--config".into(),
+                cfg_str,
+            ],
+            &ctx,
+        );
+        assert_eq!(res_json.exit_code, 0);
+        let bundle: DiagnosticBundle =
+            serde_json::from_str(&res_json.stdout).expect("parse utf8 diagnose json");
+        assert_eq!(bundle.status.meters.len(), 1);
+        assert_eq!(bundle.status.meters[0].name, "Codex — 日本語 … 🔑");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

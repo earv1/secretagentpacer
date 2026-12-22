@@ -205,9 +205,13 @@ fn redact_urls(input: &str) -> String {
     let mut i = 0;
 
     while i < bytes.len() {
-        let rest = &input[i..];
-        let is_http = rest.len() >= 7 && rest[..7].eq_ignore_ascii_case("http://");
-        let is_https = rest.len() >= 8 && rest[..8].eq_ignore_ascii_case("https://");
+        let rest_bytes = &bytes[i..];
+        let is_http = rest_bytes
+            .get(..7)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"http://"));
+        let is_https = rest_bytes
+            .get(..8)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"https://"));
         if is_http || is_https {
             let mut end = i + if is_https { 8 } else { 7 };
             while end < bytes.len() && !is_url_stop_byte(bytes[end]) {
@@ -217,7 +221,7 @@ fn redact_urls(input: &str) -> String {
             out.push_str(&redact_single_url(raw_url));
             i = end;
         } else {
-            let ch = rest.chars().next().unwrap();
+            let ch = input[i..].chars().next().unwrap();
             out.push(ch);
             i += ch.len_utf8();
         }
@@ -235,12 +239,12 @@ fn redact_headers_in_text(input: &str) -> String {
         let at_boundary = i == 0 || matches!(bytes[i - 1], b'\n' | b'\r' | b' ' | b'\t' | b';');
         let mut matched = false;
         if at_boundary {
-            let rest = &input[i..];
+            let rest_bytes = &bytes[i..];
             for header in SECRET_HEADER_NAMES {
-                if rest.len() > header.len()
-                    && rest.is_char_boundary(header.len())
-                    && rest[..header.len()].eq_ignore_ascii_case(header)
-                    && bytes[i + header.len()] == b':'
+                let hlen = header.len();
+                if rest_bytes.len() > hlen
+                    && rest_bytes[..hlen].eq_ignore_ascii_case(header.as_bytes())
+                    && rest_bytes[hlen] == b':'
                 {
                     let mut val_start = i + header.len() + 1;
                     while val_start < bytes.len() && matches!(bytes[val_start], b' ' | b'\t') {
@@ -314,7 +318,7 @@ fn find_closing_quote(bytes: &[u8], start: usize) -> Option<usize> {
     let mut i = start;
     while i < bytes.len() {
         match bytes[i] {
-            b'\\' => i += 2,
+            b'\\' => i = i.saturating_add(2),
             b'"' => return Some(i),
             b'\n' | b'\r' => return None,
             _ => i += 1,
@@ -339,15 +343,15 @@ fn redact_auth_schemes(input: &str) -> String {
     while i < bytes.len() {
         let boundary = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
         if boundary {
-            let rest = &input[i..];
-            let scheme = if rest.len() >= 7
-                && rest.is_char_boundary(7)
-                && rest[..7].eq_ignore_ascii_case("Bearer ")
+            let rest_bytes = &bytes[i..];
+            let scheme = if rest_bytes
+                .get(..7)
+                .is_some_and(|b| b.eq_ignore_ascii_case(b"Bearer "))
             {
                 Some((7usize, true))
-            } else if rest.len() >= 6
-                && rest.is_char_boundary(6)
-                && rest[..6].eq_ignore_ascii_case("Basic ")
+            } else if rest_bytes
+                .get(..6)
+                .is_some_and(|b| b.eq_ignore_ascii_case(b"Basic "))
             {
                 Some((6usize, false))
             } else {
@@ -1119,5 +1123,93 @@ mod tests {
         assert!(loaded.updated_at - now < Duration::seconds(1));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn redact_text_handles_multibyte_utf8_at_all_offsets_and_codex_message() {
+        let codex_err = "Codex login expired 127d 4h ago — run `codex` once to refresh it.";
+        assert_eq!(redact_text(codex_err), codex_err);
+
+        let multibyte_samples = ["—", "…", "日本語", "🔑", "é", "—…日本語🔑"];
+        for mb in multibyte_samples {
+            for pad in 0..=16 {
+                let prefix = "a".repeat(pad);
+                let plain = format!("{prefix}{mb} trailing text");
+                assert_eq!(redact_text(&plain), plain);
+
+                let with_url = format!(
+                    "{prefix}{mb} https://user:secret@example.com/path?api_key=tok123&ok=1 {mb}"
+                );
+                let red_url = redact_text(&with_url);
+                assert!(!red_url.contains("secret"));
+                assert!(!red_url.contains("tok123"));
+                assert!(red_url.contains(mb));
+                assert!(red_url.contains("ok=1"));
+
+                let with_header = format!("{prefix}{mb}\nAuthorization: Bearer sk-1234567890abcdef {mb}");
+                let red_header = redact_text(&with_header);
+                assert!(!red_header.contains("sk-1234567890abcdef"));
+                assert!(red_header.contains(mb));
+
+                let with_bearer = format!("{prefix}{mb} Bearer topsecretvalue123 {mb}");
+                let red_bearer = redact_text(&with_bearer);
+                assert!(!red_bearer.contains("topsecretvalue123"));
+                assert!(red_bearer.contains(mb));
+
+                let with_basic = format!("{prefix}{mb} Basic dXNlcjpwYXNzMTIzNA== {mb}");
+                let red_basic = redact_text(&with_basic);
+                assert!(!red_basic.contains("dXNlcjpwYXNzMTIzNA=="));
+                assert!(red_basic.contains(mb));
+
+                let with_json_escape = format!("{prefix}\"token\": \"\\{mb}secretval\" {mb}");
+                let red_json = redact_text(&with_json_escape);
+                assert!(!red_json.contains("secretval"));
+                assert!(red_json.contains("[REDACTED]"));
+            }
+        }
+
+        // Trailing backslash inside unclosed quote must not panic
+        let trailing_bs = "\"token\": \"abc\\";
+        let _ = redact_text(trailing_bs);
+
+        // build_last_status_report with multi-byte UTF-8 error and secret in config_error
+        let mut cfg = PacerConfig::default_config(false);
+        cfg.meters.push(
+            serde_json::from_value(json!({
+                "id": "codex",
+                "name": "Codex — Main",
+                "enabled": true,
+                "source": { "type": "demo" }
+            }))
+            .unwrap(),
+        );
+        let mut states = HashMap::new();
+        states.insert(
+            MeterId::new("codex"),
+            ProviderState {
+                snapshot: None,
+                error: Some(codex_err.to_string()),
+                last_attempt: Some(Utc::now()),
+            },
+        );
+        let report = build_last_status_report(
+            &cfg,
+            Path::new("/tmp/nonexistent-config.json"),
+            false,
+            Some("Warning — invalid URL https://u:p@host.test?token=abc12345"),
+            vec!["Issue — check Bearer mysecrettoken999".to_string()],
+            &states,
+            &HashMap::new(),
+            PlatformKind::MacOSDirect,
+            "0.1.5",
+            Utc::now(),
+            &Thresholds::default(),
+        );
+        assert_eq!(report.meters.len(), 1);
+        assert_eq!(report.meters[0].error.as_deref(), Some(codex_err));
+        let cfg_err = report.config_error.as_deref().unwrap();
+        assert!(cfg_err.contains("—"));
+        assert!(!cfg_err.contains("abc12345"));
+        assert!(!cfg_err.contains("u:p@"));
+        assert!(!report.validation_issues[0].contains("mysecrettoken999"));
     }
 }

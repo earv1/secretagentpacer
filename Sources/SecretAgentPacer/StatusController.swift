@@ -17,9 +17,34 @@ final class StatusController: NSObject, NSMenuDelegate {
     private var timer: Timer?
     private var bannerClearTask: Task<Void, Never>?
 
+    private struct ConfigFileSignature: Equatable {
+        let exists: Bool
+        let modificationDate: Date?
+        let fileSize: NSNumber?
+        let fileSystemFileNumber: NSNumber?
+
+        static func capture(at url: URL) -> ConfigFileSignature {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+                return ConfigFileSignature(
+                    exists: false,
+                    modificationDate: nil,
+                    fileSize: nil,
+                    fileSystemFileNumber: nil
+                )
+            }
+            return ConfigFileSignature(
+                exists: true,
+                modificationDate: attrs[.modificationDate] as? Date,
+                fileSize: attrs[.size] as? NSNumber,
+                fileSystemFileNumber: attrs[.systemFileNumber] as? NSNumber
+            )
+        }
+    }
+
     private var dirWatcher: DispatchSourceFileSystemObject?
     private var fileWatcher: DispatchSourceFileSystemObject?
     private var reloadDebounceTask: Task<Void, Never>?
+    private var lastObservedConfigSignature: ConfigFileSignature
 
     init(configURL explicitConfigURL: URL? = nil, sandboxed: Bool = AppEnvironment.isSandboxed) {
         self.sandboxed = sandboxed
@@ -30,6 +55,7 @@ final class StatusController: NSObject, NSMenuDelegate {
             ?? folderAccess?.configURL
             ?? PacerConfig.defaultURL(sandboxed: sandboxed)
         self.configURL = resolvedURL
+        self.lastObservedConfigSignature = ConfigFileSignature.capture(at: resolvedURL)
 
         let scriptsDir = UserScriptProvider.defaultScriptsDirectory()
         let platform: PlatformKind = sandboxed ? .macOSSandboxed : .macOSDirect
@@ -265,10 +291,18 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     private func handleWatchedConfigChange() {
-        reattachFileWatcher()
         if dirWatcher == nil {
             startWatchingIfNeeded()
         }
+        let currentSignature = ConfigFileSignature.capture(at: configURL)
+        if currentSignature == lastObservedConfigSignature {
+            if currentSignature.exists && fileWatcher == nil {
+                reattachFileWatcher()
+            }
+            return
+        }
+        lastObservedConfigSignature = currentSignature
+        reattachFileWatcher()
         if let outcome = try? controller.reloadConfig() {
             applyOutcome(outcome)
         }
@@ -278,6 +312,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         guard let selected = sandboxFolder?.chooseFolder() else { return }
         stopWatchers()
         configURL = selected.appendingPathComponent("config.json")
+        lastObservedConfigSignature = ConfigFileSignature.capture(at: configURL)
         startWatchingIfNeeded()
         if let outcome = try? controller.setConfigPath(configURL) {
             applyOutcome(outcome)

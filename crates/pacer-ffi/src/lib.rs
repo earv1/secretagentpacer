@@ -1133,7 +1133,7 @@ pub extern "C" fn pacer_store_apply_config(
             req.local_offset_secs.unwrap_or(0),
             h.script_runner.clone(),
         );
-        let mut store = h.store.lock().unwrap();
+        let mut store = h.store.lock().unwrap_or_else(|e| e.into_inner());
         store.apply_config(&req.config, &ctx);
         ok_json(true)
     })
@@ -1190,7 +1190,7 @@ pub extern "C" fn pacer_store_refresh(
             Err(e) => return e,
         };
         let ids_set: Option<HashSet<MeterId>> = req.meter_ids.map(|v| v.into_iter().collect());
-        let mut store = h.store.lock().unwrap();
+        let mut store = h.store.lock().unwrap_or_else(|e| e.into_inner());
         runtime().block_on(store.refresh(ids_set.as_ref(), req.now, req.force));
         ok_json(store_state_resp(&store))
     })
@@ -1206,7 +1206,7 @@ pub extern "C" fn pacer_store_snapshot_state(
             return err_json("null_handle", "PacerStoreHandle is null");
         }
         let h = unsafe { &*handle };
-        let store = h.store.lock().unwrap();
+        let store = h.store.lock().unwrap_or_else(|e| e.into_inner());
         ok_json(store_state_resp(&store))
     })
 }
@@ -1336,7 +1336,7 @@ pub extern "C" fn pacer_controller_snapshot(
             req.now.unwrap_or_else(Utc::now)
         };
         let h = unsafe { &*handle };
-        let ctrl = h.controller.lock().unwrap();
+        let ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
         ok_json(ctrl.snapshot(now))
     })
 }
@@ -1362,7 +1362,7 @@ pub extern "C" fn pacer_controller_handle_action(
             Err(e) => return e,
         };
         let h = unsafe { &*handle };
-        let mut ctrl = h.controller.lock().unwrap();
+        let mut ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
         let outcome: ControllerOutcome = ctrl.handle_action(req.action, req.now.unwrap_or_else(Utc::now));
         ok_json(outcome)
     })
@@ -1391,15 +1391,15 @@ pub extern "C" fn pacer_controller_refresh(
         let now = req.now.unwrap_or_else(Utc::now);
         let h = unsafe { &*handle };
         let due = {
-            let mut ctrl = h.controller.lock().unwrap();
+            let mut ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
             ctrl.begin_refresh(req.plan, now)
         };
         if due.is_empty() {
-            let ctrl = h.controller.lock().unwrap();
+            let ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
             return ok_json(ctrl.snapshot(now));
         }
         let results = runtime().block_on(MeterStore::execute_refresh_tasks(due, now));
-        let mut ctrl = h.controller.lock().unwrap();
+        let mut ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
         let snap = ctrl.finish_refresh(results, now);
         ok_json(snap)
     })
@@ -1424,7 +1424,7 @@ pub extern "C" fn pacer_controller_reload_config(
             req.now.unwrap_or_else(Utc::now)
         };
         let h = unsafe { &*handle };
-        let mut ctrl = h.controller.lock().unwrap();
+        let mut ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
         ok_json(ctrl.reload_config_from_disk(now))
     })
 }
@@ -1450,7 +1450,7 @@ pub extern "C" fn pacer_controller_set_config_path(
             Err(e) => return e,
         };
         let h = unsafe { &*handle };
-        let mut ctrl = h.controller.lock().unwrap();
+        let mut ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
         ok_json(ctrl.set_config_path(PathBuf::from(req.config_path), req.now.unwrap_or_else(Utc::now)))
     })
 }
@@ -1477,7 +1477,7 @@ pub extern "C" fn pacer_controller_set_login_result(
             Err(e) => return e,
         };
         let h = unsafe { &*handle };
-        let mut ctrl = h.controller.lock().unwrap();
+        let mut ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
         ok_json(ctrl.set_login_item_result(req.enabled, req.error, req.now.unwrap_or_else(Utc::now)))
     })
 }
@@ -1501,7 +1501,7 @@ pub extern "C" fn pacer_controller_clear_banner(
             req.now.unwrap_or_else(Utc::now)
         };
         let h = unsafe { &*handle };
-        let mut ctrl = h.controller.lock().unwrap();
+        let mut ctrl = h.controller.lock().unwrap_or_else(|e| e.into_inner());
         ok_json(ctrl.clear_banner(now))
     })
 }
