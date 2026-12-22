@@ -39,6 +39,8 @@ Humans are notoriously bad at eyeballing resetting token budgets. Burn too fast 
 - **Any Custom AI Agent or API Budget** — connect any resetting quota or rate limit via `http`, `grafana`, `file`, `command`, or `script` using **Copy Agent Setup Prompt** (`⌘P`)
 - ***More built-in agent presets coming soon*** *(Cursor, GitHub Copilot, Windsurf, OpenRouter, and more — PRs welcome!)*
 
+> **Web-only or desktop-app users** (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`): install and sign into the provider's official CLI (the Agent Setup Prompt asks first and guides you through it step-by-step) or connect an official API-key `http` endpoint. SecretAgentPacer intentionally does **not** scrape browser cookies or desktop app credential databases.
+
 ## Capabilities & Specs
 
 - **Break-even burn-down graphs**: 100% → 0% remaining quota against the dashed even-pace diagonal, actual 30-minute measurement dots, least-squares average burn trend line, and projected remaining quota / depletion countdown.
@@ -119,7 +121,7 @@ The Homebrew Cask definition lives at [`packaging/homebrew/secretagentpacer.rb`]
 
 1. Click the SecretAgentPacer bars in your menu bar.
 2. Click **Copy Agent Setup Prompt** (`⌘P`) — or copy [`docs/SETUP_PROMPT.md`](docs/SETUP_PROMPT.md).
-3. Paste it into Claude Code, Codex, or `pi`. Your agent will inspect your local tools/APIs, write `~/.config/secretagentpacer/config.json`, validate it with `--validate-config`, and verify live fetches with `--dump`.
+3. Paste it into Claude Code, Codex, or `pi`. Your agent will ask which tools/APIs you want to track (and offer to guide you through installing a provider's official CLI if you only use web/desktop apps), write `~/.config/secretagentpacer/config.json`, validate it with `--validate-config`, and verify live fetches with `--dump`.
 
 ## CLI Utilities
 

@@ -17,6 +17,8 @@ Instead, reference credentials safely via `auth`:
 - `keychainAccount`: account name inside macOS Keychain (`com.earv1.SecretAgentPacer`) or Windows Credential Manager (`SecretAgentPacer/<account>`)
 - `env`: environment variable name (Direct build)
 
+**Web-only / desktop-app plans** (e.g. `claude.ai`, Claude Desktop, `chatgpt.com`): install and sign into the provider's official CLI (or use an official API-key `http` meter where available) rather than scraping browser cookies or desktop app credential databases.
+
 ## Universal `PacerPayload` JSON
 
 Used directly by `file`, `command`, `script`, and `http` (when `extract` is omitted):
