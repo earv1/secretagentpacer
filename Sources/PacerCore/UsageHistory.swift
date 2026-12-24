@@ -77,6 +77,30 @@ public final class UsageHistoryStore {
             .appendingPathComponent("SecretAgentPacer", isDirectory: true)
             .appendingPathComponent("history.json")
     }
+    /// Resolves the `history.json` URL for a given config URL.
+    ///
+    /// Sandboxed builds always keep the container's default Application Support path.
+    /// Direct builds isolate `history.json` alongside the config file whenever a custom
+    /// config path (via `--config` or `SECRETAGENTPACER_CONFIG`) differs from the
+    /// standard default config URL.
+    public static func url(
+        forConfigURL configURL: URL,
+        sandboxed: Bool = false,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        defaultHistoryURL: URL = UsageHistoryStore.defaultURL()
+    ) -> URL {
+        if sandboxed {
+            return defaultHistoryURL
+        }
+        let standardDefault = PacerConfig.standardDefaultURL(sandboxed: false, home: home)
+        if configURL.standardizedFileURL == standardDefault.standardizedFileURL {
+            return defaultHistoryURL
+        }
+        return configURL
+            .standardizedFileURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("history.json")
+    }
 
     public init(fileURL: URL? = nil) {
         self.fileURL = fileURL

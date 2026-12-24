@@ -183,7 +183,11 @@ private func renderPreview(to dirPath: String) throws {
 
 let arguments = CommandLine.arguments
 let sandboxed = AppEnvironment.isSandboxed
-let hasExplicitConfig = arguments.contains("--config")
+let hasConfigFlag = arguments.firstIndex(of: "--config").map { $0 + 1 < arguments.count } ?? false
+let hasConfigEnv = !(ProcessInfo.processInfo.environment[PacerConfig.configEnvVar]?
+    .trimmingCharacters(in: .whitespacesAndNewlines)
+    .isEmpty ?? true)
+let hasExplicitConfig = !sandboxed && (hasConfigFlag || hasConfigEnv)
 let configURL = PacerConfig.cliConfigURL(arguments: arguments, sandboxed: sandboxed)
 
 if let idx = arguments.firstIndex(of: "--render-preview") {
