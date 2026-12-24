@@ -57,13 +57,14 @@ final class StatusController: NSObject, NSMenuDelegate {
         self.configURL = resolvedURL
         self.lastObservedConfigSignature = ConfigFileSignature.capture(at: resolvedURL)
 
+        let historyURL = UsageHistoryStore.url(forConfigURL: resolvedURL, sandboxed: sandboxed)
         let scriptsDir = UserScriptProvider.defaultScriptsDirectory()
         let platform: PlatformKind = sandboxed ? .macOSSandboxed : .macOSDirect
         let rustController: RustAppController
         do {
             rustController = try RustAppController(
                 configPath: resolvedURL,
-                historyPath: UsageHistoryStore.defaultURL(),
+                historyPath: historyURL,
                 scriptsDir: scriptsDir,
                 appBinaryPath: AppEnvironment.executablePath,
                 platform: platform,

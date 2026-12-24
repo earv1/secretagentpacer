@@ -470,6 +470,15 @@ impl PacerConfig {
             return Self::expand_path(&override_path, None, home_dir, &env_lookup);
         }
 
+        Self::standard_default_path(sandboxed, env_lookup, home_dir)
+    }
+
+    /// Default config path ignoring `--config` and `SECRETAGENTPACER_CONFIG` overrides.
+    pub fn standard_default_path(
+        sandboxed: bool,
+        env_lookup: impl Fn(&str) -> Option<String>,
+        home_dir: Option<&Path>,
+    ) -> PathBuf {
         if cfg!(target_os = "windows") {
             if let Some(appdata) = env_lookup("APPDATA")
                 .map(|s| s.trim().to_string())

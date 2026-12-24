@@ -480,6 +480,12 @@ public struct PacerConfig: Codable, Equatable, Sendable {
            !override.isEmpty {
             return URL(fileURLWithPath: expandPath(override, home: home))
         }
+        return standardDefaultURL(sandboxed: sandboxed, home: home)
+    }
+
+    /// Default config URL ignoring `--config` and `SECRETAGENTPACER_CONFIG` overrides.
+    public static func standardDefaultURL(sandboxed: Bool = false,
+                                          home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         if sandboxed {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? home.appendingPathComponent("Library/Application Support", isDirectory: true)

@@ -253,4 +253,103 @@ final class PacerConfigTests: XCTestCase {
             }
         }
     }
+
+    func testUsageHistoryURLResolutionForDefaultAndCustomConfigs() {
+        let home = URL(fileURLWithPath: "/Users/earv1", isDirectory: true)
+        let defaultHistory = home
+            .appendingPathComponent("Library/Application Support/SecretAgentPacer", isDirectory: true)
+            .appendingPathComponent("history.json")
+        let standardDefaultConfig = PacerConfig.standardDefaultURL(sandboxed: false, home: home)
+
+        // 1. Default config (no override) -> default history URL
+        let defaultResolved = PacerConfig.cliConfigURL(
+            arguments: ["SecretAgentPacer"],
+            sandboxed: false,
+            environment: [:],
+            home: home
+        )
+        XCTAssertEqual(
+            UsageHistoryStore.url(
+                forConfigURL: defaultResolved,
+                sandboxed: false,
+                home: home,
+                defaultHistoryURL: defaultHistory
+            ),
+            defaultHistory
+        )
+
+        // 2. Custom --config flag -> isolated next to custom config
+        let cliResolved = PacerConfig.cliConfigURL(
+            arguments: ["SecretAgentPacer", "--config", "~/.config/secretagentpacer-test/config.json"],
+            sandboxed: false,
+            environment: [:],
+            home: home
+        )
+        XCTAssertEqual(
+            UsageHistoryStore.url(
+                forConfigURL: cliResolved,
+                sandboxed: false,
+                home: home,
+                defaultHistoryURL: defaultHistory
+            ),
+            home.appendingPathComponent(".config/secretagentpacer-test/history.json")
+        )
+
+        // 3. Custom SECRETAGENTPACER_CONFIG env var -> isolated next to custom config
+        let envResolved = PacerConfig.cliConfigURL(
+            arguments: ["SecretAgentPacer"],
+            sandboxed: false,
+            environment: [PacerConfig.configEnvVar: "~/alt-pacer/custom.json"],
+            home: home
+        )
+        XCTAssertEqual(
+            UsageHistoryStore.url(
+                forConfigURL: envResolved,
+                sandboxed: false,
+                home: home,
+                defaultHistoryURL: defaultHistory
+            ),
+            home.appendingPathComponent("alt-pacer/history.json")
+        )
+
+        // 4. Custom --config equal to default config path -> keeps default history URL
+        let equalCLIResolved = PacerConfig.cliConfigURL(
+            arguments: ["SecretAgentPacer", "--config", standardDefaultConfig.path],
+            sandboxed: false,
+            environment: [:],
+            home: home
+        )
+        XCTAssertEqual(
+            UsageHistoryStore.url(
+                forConfigURL: equalCLIResolved,
+                sandboxed: false,
+                home: home,
+                defaultHistoryURL: defaultHistory
+            ),
+            defaultHistory
+        )
+
+        // 5. Lexically equivalent custom path equal to default -> keeps default history URL
+        let equivalentConfig = URL(fileURLWithPath: "/Users/earv1/.config/secretagentpacer/./sub/../config.json")
+        XCTAssertEqual(
+            UsageHistoryStore.url(
+                forConfigURL: equivalentConfig,
+                sandboxed: false,
+                home: home,
+                defaultHistoryURL: defaultHistory
+            ),
+            defaultHistory
+        )
+
+        // 6. Sandboxed build always keeps default history URL even with a custom config URL
+        XCTAssertEqual(
+            UsageHistoryStore.url(
+                forConfigURL: cliResolved,
+                sandboxed: true,
+                home: home,
+                defaultHistoryURL: defaultHistory
+            ),
+            defaultHistory
+        )
+    }
 }

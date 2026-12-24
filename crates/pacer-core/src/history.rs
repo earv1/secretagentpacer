@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::config::PacerConfig;
 use crate::models::{MeterId, UsageSample, UsageSnapshot, WindowSecondsLimit};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,10 +42,20 @@ impl UsageHistoryStore {
     pub const MAX_SAMPLES_PER_METER: usize = 1000;
 
     pub fn default_path() -> PathBuf {
+        Self::default_path_with(|k| std::env::var(k).ok(), None)
+    }
+
+    pub fn default_path_with(
+        env_lookup: impl Fn(&str) -> Option<String>,
+        home_dir: Option<&Path>,
+    ) -> PathBuf {
         #[cfg(target_os = "macos")]
         {
-            if let Some(home) = std::env::var_os("HOME") {
-                return PathBuf::from(home)
+            if let Some(home) = home_dir
+                .map(Path::to_path_buf)
+                .or_else(|| env_lookup("HOME").filter(|s| !s.is_empty()).map(PathBuf::from))
+            {
+                return home
                     .join("Library")
                     .join("Application Support")
                     .join("SecretAgentPacer")
@@ -53,23 +64,65 @@ impl UsageHistoryStore {
         }
         #[cfg(target_os = "windows")]
         {
-            if let Some(appdata) = std::env::var_os("APPDATA") {
+            if let Some(appdata) = env_lookup("APPDATA").filter(|s| !s.is_empty()) {
                 return PathBuf::from(appdata)
                     .join("SecretAgentPacer")
                     .join("history.json");
             }
         }
-        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
-            return PathBuf::from(xdg).join("secretagentpacer").join("history.json");
+        if let Some(xdg) = env_lookup("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
+            return PathBuf::from(xdg)
+                .join("secretagentpacer")
+                .join("history.json");
         }
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
+        let home = home_dir
+            .map(Path::to_path_buf)
+            .or_else(|| env_lookup("HOME").filter(|s| !s.is_empty()).map(PathBuf::from))
+            .or_else(|| env_lookup("USERPROFILE").filter(|s| !s.is_empty()).map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
         home.join(".local")
             .join("share")
             .join("secretagentpacer")
             .join("history.json")
+    }
+
+    /// Resolves the `history.json` path for a given config path.
+    ///
+    /// When `config_path` differs from `default_config_path` (i.e. a custom `--config`
+    /// or `SECRETAGENTPACER_CONFIG` override is active), `history.json` is isolated
+    /// alongside the custom config file (`<config-parent-dir>/history.json`).
+    /// Otherwise, `default_history_path` is returned unchanged.
+    pub fn path_for_config(
+        config_path: &Path,
+        default_config_path: &Path,
+        default_history_path: &Path,
+    ) -> PathBuf {
+        if normalize_lexical(config_path) == normalize_lexical(default_config_path) {
+            return default_history_path.to_path_buf();
+        }
+        match config_path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.join("history.json"),
+            Some(_) => PathBuf::from("history.json"),
+            None => default_history_path.to_path_buf(),
+        }
+    }
+
+    /// Resolves the `history.json` path for `config_path` against the standard
+    /// default config and history paths for the given environment.
+    ///
+    /// Sandboxed builds always keep the default history path unchanged.
+    pub fn resolve_path_for_config(
+        config_path: &Path,
+        sandboxed: bool,
+        env_lookup: impl Fn(&str) -> Option<String>,
+        home_dir: Option<&Path>,
+    ) -> PathBuf {
+        let default_history = Self::default_path_with(&env_lookup, home_dir);
+        if sandboxed {
+            return default_history;
+        }
+        let default_config = PacerConfig::standard_default_path(false, &env_lookup, home_dir);
+        Self::path_for_config(config_path, &default_config, &default_history)
     }
 
     pub fn new(file_path: Option<PathBuf>) -> Self {
@@ -376,4 +429,113 @@ mod tests {
         assert_eq!(fallback.used_percent, 22.0);
         let _ = fs::remove_file(&tmp);
     }
+
+    #[test]
+    fn path_for_config_keeps_default_when_unchanged_and_isolates_custom() {
+        let default_cfg = Path::new("/Users/earv1/.config/secretagentpacer/config.json");
+        let default_hist =
+            Path::new("/Users/earv1/Library/Application Support/SecretAgentPacer/history.json");
+
+        // Default config path -> default history path
+        assert_eq!(
+            UsageHistoryStore::path_for_config(default_cfg, default_cfg, default_hist),
+            default_hist
+        );
+
+        // Lexically equivalent custom path equal to default -> default history path
+        let equivalent_cfg =
+            Path::new("/Users/earv1/.config/secretagentpacer/./sub/../config.json");
+        assert_eq!(
+            UsageHistoryStore::path_for_config(equivalent_cfg, default_cfg, default_hist),
+            default_hist
+        );
+
+        // Custom config path -> isolated next to custom config
+        let custom_cfg = Path::new("/Users/earv1/.config/secretagentpacer-test/config.json");
+        assert_eq!(
+            UsageHistoryStore::path_for_config(custom_cfg, default_cfg, default_hist),
+            PathBuf::from("/Users/earv1/.config/secretagentpacer-test/history.json")
+        );
+    }
+
+    #[test]
+    fn resolve_path_for_config_handles_default_cli_env_equal_and_sandboxed() {
+        let home = Path::new("/Users/earv1");
+        let no_env = |_: &str| -> Option<String> { None };
+        let default_hist = UsageHistoryStore::default_path_with(no_env, Some(home));
+        let default_cfg = PacerConfig::standard_default_path(false, no_env, Some(home));
+
+        // 1. Default config (no override)
+        let resolved_default = PacerConfig::cli_config_path(&["pacer".into()], false, no_env, Some(home));
+        assert_eq!(
+            UsageHistoryStore::resolve_path_for_config(&resolved_default, false, no_env, Some(home)),
+            default_hist
+        );
+
+        // 2. Custom --config flag
+        let cli_args = vec![
+            "pacer".into(),
+            "--config".into(),
+            "~/.config/secretagentpacer-test/config.json".into(),
+        ];
+        let resolved_cli = PacerConfig::cli_config_path(&cli_args, false, no_env, Some(home));
+        assert_eq!(
+            UsageHistoryStore::resolve_path_for_config(&resolved_cli, false, no_env, Some(home)),
+            home.join(".config")
+                .join("secretagentpacer-test")
+                .join("history.json")
+        );
+
+        // 3. Custom SECRETAGENTPACER_CONFIG env var
+        let env_override = |k: &str| match k {
+            "SECRETAGENTPACER_CONFIG" => Some("~/alt-pacer/custom.json".to_string()),
+            _ => None,
+        };
+        let resolved_env = PacerConfig::cli_config_path(&["pacer".into()], false, env_override, Some(home));
+        assert_eq!(
+            UsageHistoryStore::resolve_path_for_config(&resolved_env, false, env_override, Some(home)),
+            home.join("alt-pacer").join("history.json")
+        );
+
+        // 4. Custom --config equal to default config path -> keeps default history path
+        let equal_args = vec![
+            "pacer".into(),
+            "--config".into(),
+            default_cfg.to_string_lossy().to_string(),
+        ];
+        let resolved_equal = PacerConfig::cli_config_path(&equal_args, false, no_env, Some(home));
+        assert_eq!(
+            UsageHistoryStore::resolve_path_for_config(&resolved_equal, false, no_env, Some(home)),
+            default_hist
+        );
+
+        // 5. Sandboxed build always keeps default history path even with a different config path
+        assert_eq!(
+            UsageHistoryStore::resolve_path_for_config(&resolved_cli, true, no_env, Some(home)),
+            default_hist
+        );
+    }
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut parts: Vec<Component<'_>> = Vec::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => match parts.last() {
+                Some(Component::Normal(_)) => {
+                    parts.pop();
+                }
+                Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
+                _ => parts.push(comp),
+            },
+            other => parts.push(other),
+        }
+    }
+    let mut out = PathBuf::new();
+    for part in parts {
+        out.push(part.as_os_str());
+    }
+    out
 }
