@@ -372,7 +372,7 @@ mod tests {
 
     fn test_ctx() -> CliContext {
         CliContext {
-            app_version: "0.1.3".to_string(),
+            app_version: "0.2.0".to_string(),
             app_binary_path: "pacer".to_string(),
             scripts_dir_path: None,
             default_sandboxed: false,
@@ -387,7 +387,7 @@ mod tests {
         let ver = run_cli(&["pacer".into(), "--version".into()], &ctx);
         assert!(ver.handled);
         assert_eq!(ver.exit_code, 0);
-        assert_eq!(ver.stdout.trim(), "0.1.3");
+        assert_eq!(ver.stdout.trim(), "0.2.0");
 
         let schema = run_cli(&["pacer".into(), "--schema".into()], &ctx);
         assert!(schema.handled);

@@ -72,13 +72,13 @@ brew install --cask earv1/tap/secretagentpacer
 
 ### Option 2: Download the DMG (Apple Silicon & Intel, macOS 14+)
 
-1. Download **`SecretAgentPacer-0.1.2.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
+1. Download **`SecretAgentPacer-0.2.0.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
 2. Open the `.dmg` and drag **SecretAgentPacer.app** into **Applications**.
 3. Launch **SecretAgentPacer** (Developer ID–signed and Apple-notarized).
 
 ### Option 3: Windows (System Tray & `pacer.exe`)
 
-1. Download **`SecretAgentPacer-windows-x64.msi`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest) (or CI artifacts).
+1. Download **`SecretAgentPacer-windows-x64.msi`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
 2. Run the per-user `.msi` installer (no admin / UAC elevation required): it installs `SecretAgentPacer.exe` and `pacer.exe` to `%LOCALAPPDATA%\Programs\SecretAgentPacer`, creates a **SecretAgentPacer** Start Menu shortcut, adds the install folder to your user `PATH`, and registers in Windows Settings → Apps for clean uninstall.
 3. Launch **SecretAgentPacer** from the Start Menu (or run `pacer --help` from any new terminal):
    - Left-click the tray icon for the Dark/Light burn-down flyout; right-click for the native tray menu (including **Launch at Login** via `HKCU\...\Run`, automatically cleaned up on uninstall).
@@ -98,7 +98,7 @@ cd secretagentpacer
 Or build a universal `.dmg` yourself:
 
 ```bash
-UNIVERSAL=true VERSION=0.1.2 ./scripts/package-dmg.sh
+UNIVERSAL=true VERSION=0.2.0 ./scripts/package-dmg.sh
 ```
 
 **Windows (Rust toolchain, MSVC or GNU):**

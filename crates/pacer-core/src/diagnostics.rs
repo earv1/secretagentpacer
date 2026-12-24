@@ -1092,7 +1092,7 @@ mod tests {
         let report = LastStatusReport {
             schema_version: LAST_STATUS_SCHEMA_VERSION,
             updated_at: now,
-            app_version: "0.1.3".to_string(),
+            app_version: "0.2.0".to_string(),
             platform: PlatformKind::MacOSDirect,
             sandboxed: false,
             config_path: missing_cfg.to_string_lossy().to_string(),
@@ -1118,7 +1118,7 @@ mod tests {
         assert!(status_file.exists());
         let loaded = read_last_status(&cfg_path).expect("last-status.json should load");
         assert_eq!(loaded.schema_version, 1);
-        assert_eq!(loaded.app_version, "0.1.3");
+        assert_eq!(loaded.app_version, "0.2.0");
         assert_eq!(loaded.platform, PlatformKind::MacOSDirect);
         assert!(loaded.updated_at - now < Duration::seconds(1));
 
