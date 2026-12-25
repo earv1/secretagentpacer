@@ -215,7 +215,12 @@ impl UsageCardModel {
 
         let pace_badge_text = chart
             .as_ref()
-            .and_then(|c| c.pace_badge.as_ref().map(|b| b.text.clone()));
+            .and_then(|c| {
+                c.pace_badge
+                    .as_ref()
+                    .or(c.projection_badge.as_ref())
+                    .map(|b| b.text.clone())
+            });
 
         let mut y = metrics.top_padding + metrics.header_height;
         if let Some(ref g) = graph {
@@ -558,47 +563,6 @@ fn build_chart_geometry(
                     anchor: pp,
                 });
             }
-        }
-
-        if let Some(surplus) = graph.surplus_percent {
-            let rounded = surplus.round() as i64;
-            let (text, badge_color) = if surplus >= 1.5 {
-                let c = if level == PaceLevel::Unknown {
-                    SemanticColor::Unknown
-                } else {
-                    accent_color
-                };
-                (format!("+{rounded}% ahead"), c)
-            } else if surplus <= -1.5 {
-                let c = match level {
-                    PaceLevel::Unknown => SemanticColor::Unknown,
-                    PaceLevel::Red => SemanticColor::Red,
-                    _ => SemanticColor::Amber,
-                };
-                (format!("{rounded}% over pace"), c)
-            } else {
-                let c = if level == PaceLevel::Unknown {
-                    SemanticColor::Unknown
-                } else {
-                    accent_color
-                };
-                ("On pace".to_string(), c)
-            };
-
-            let (pw, ph) = pill_size(&text, 5.0, 1.5);
-            let candidates = [
-                Rect2D::new(plot_rect.max_x() - pw - 2.0, plot_rect.min_y() + 2.0, pw, ph),
-                Rect2D::new(plot_rect.min_x() + 3.0, plot_rect.max_y() - ph - 4.0, pw, ph),
-                Rect2D::new(plot_rect.min_x() + 3.0, plot_rect.min_y() + 2.0, pw, ph),
-                Rect2D::new(plot_rect.max_x() - pw - 2.0, plot_rect.max_y() - ph - 4.0, pw, ph),
-            ];
-            let chosen = best_rect(&candidates, &occupied, actual_seg, proj_seg, diag_seg);
-            pace_badge = Some(CalloutBadge {
-                text,
-                color: badge_color,
-                rect: chosen,
-                anchor: cur_pt,
-            });
         }
     }
 

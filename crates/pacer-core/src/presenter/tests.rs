@@ -92,11 +92,99 @@ fn usage_card_stop_at_depletion_and_non_overlapping_badges() {
     // Projection X is before reset (plot_rect.max_x)
     assert!(proj.1.x < chart.plot_rect.max_x());
 
-    if let (Some(pace), Some(proj_badge)) = (&chart.pace_badge, &chart.projection_badge) {
-        assert!(!pace.rect.intersects(&proj_badge.rect));
-    }
     assert!(chart.projection_badge.is_some());
-    assert!(chart.pace_badge.is_some());
+    assert!(chart.pace_badge.is_none());
+    assert_eq!(
+        model.pace_badge_text,
+        chart.projection_badge.as_ref().map(|b| b.text.clone())
+    );
+}
+
+fn chart_for_window(
+    now: chrono::DateTime<Utc>,
+    used_percent: f64,
+    elapsed: Duration,
+    window: Duration,
+) -> (UsageCardModel, crate::presenter::ChartGeometry) {
+    let meter = sample_meter("claude", "Claude", true);
+    let snapshot = UsageSnapshot {
+        meter_id: MeterId::new("claude"),
+        used_percent,
+        window_seconds: Some(window.num_seconds() as f64),
+        resets_at: Some(now + window - elapsed),
+        observed_at: now,
+        fetched_at: now,
+        source: "claude".to_string(),
+        detail: None,
+        window_inferred: false,
+        note: None,
+        others: vec![],
+        historical_samples: vec![],
+    };
+    let samples = vec![
+        UsageSample {
+            timestamp: now - Duration::minutes(30),
+            used_percent: used_percent / 2.0,
+        },
+        UsageSample {
+            timestamp: now,
+            used_percent,
+        },
+    ];
+    let state = ProviderState {
+        snapshot: Some(snapshot),
+        error: None,
+        last_attempt: Some(now),
+    };
+    let model = UsageCardModel::build(
+        &meter,
+        Some(&state),
+        &samples,
+        now,
+        0,
+        &Thresholds::default(),
+    );
+    let chart = model.chart.clone().expect("chart should be present");
+    (model, chart)
+}
+
+#[test]
+fn active_under_budget_chart_shows_only_projection_badge() {
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let (model, chart) = chart_for_window(now, 10.0, Duration::hours(3), Duration::hours(5));
+    let projection = chart.projection_badge.as_ref().expect("projection badge");
+    assert!(projection.text.starts_with('~') && projection.text.ends_with("% left"));
+    assert!(chart.pace_badge.is_none());
+    assert!(chart.surplus_percent.is_some());
+    assert_eq!(model.pace_badge_text.as_deref(), Some(projection.text.as_str()));
+}
+
+#[test]
+fn active_depleting_chart_shows_only_zero_projection_badge() {
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let (model, chart) = chart_for_window(now, 60.0, Duration::hours(1), Duration::hours(5));
+    let projection = chart.projection_badge.as_ref().expect("projection badge");
+    assert!(projection.text.starts_with("0% "));
+    assert!(chart.pace_badge.is_none());
+    assert_eq!(model.pace_badge_text.as_deref(), Some(projection.text.as_str()));
+}
+
+#[test]
+fn depleted_chart_shows_finished_badge_only() {
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let (model, chart) = chart_for_window(now, 100.0, Duration::hours(1), Duration::hours(5));
+    assert_eq!(chart.pace_badge.as_ref().map(|b| b.text.as_str()), Some("Finished"));
+    assert!(chart.projection_badge.is_none());
+    assert_eq!(model.pace_badge_text.as_deref(), Some("Finished"));
+}
+
+#[test]
+fn window_ended_chart_shows_window_ended_badge_only() {
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let (model, chart) = chart_for_window(now, 40.0, Duration::hours(5), Duration::hours(5));
+    assert_eq!(chart.pace_badge.as_ref().map(|b| b.text.as_str()), Some("Window ended"));
+    assert!(chart.projection_badge.is_none());
+    assert_eq!(model.pace_badge_text.as_deref(), Some("Window ended"));
 }
 
 #[test]
