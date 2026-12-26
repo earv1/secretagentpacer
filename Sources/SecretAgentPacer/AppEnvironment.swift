@@ -45,7 +45,7 @@ enum AppEnvironment {
                 return short
             }
         }
-        return "0.2.0"
+        return "0.2.1"
     }
 
     static var executablePath: String {

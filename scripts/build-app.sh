@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="direct"      # direct | appstore
 UNIVERSAL="false"
-VERSION="${VERSION:-0.2.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-8}"
+VERSION="${VERSION:-0.2.1}"
+BUILD_NUMBER="${BUILD_NUMBER:-9}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
 CLOUD_SIGN_TEAM_ID="${CLOUD_SIGN_TEAM_ID:-}"

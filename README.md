@@ -72,7 +72,7 @@ brew install --cask earv1/tap/secretagentpacer
 
 ### Option 2: Download the DMG (Apple Silicon & Intel, macOS 14+)
 
-1. Download **`SecretAgentPacer-0.2.0.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
+1. Download **`SecretAgentPacer-0.2.1.dmg`** from [GitHub Releases](https://github.com/earv1/secretagentpacer/releases/latest).
 2. Open the `.dmg` and drag **SecretAgentPacer.app** into **Applications**.
 3. Launch **SecretAgentPacer** (Developer ID–signed and Apple-notarized).
 
@@ -98,7 +98,7 @@ cd secretagentpacer
 Or build a universal `.dmg` yourself:
 
 ```bash
-UNIVERSAL=true VERSION=0.2.0 ./scripts/package-dmg.sh
+UNIVERSAL=true VERSION=0.2.1 ./scripts/package-dmg.sh
 ```
 
 **Windows (Rust toolchain, MSVC or GNU):**
